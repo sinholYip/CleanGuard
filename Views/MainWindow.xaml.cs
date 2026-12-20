@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using CleanGuard.Core;
 using CleanGuard.Modules.JunkCleaner;
 using CleanGuard.Modules.NetworkRepair;
@@ -41,7 +42,7 @@ namespace CleanGuard.Views
         private CancellationTokenSource _netCts;
         private bool _isNetBusy;
 
-        private enum DrawerMode { JunkIgnore, StartupIgnore, StartupHistory }
+        private enum DrawerMode { JunkIgnore, StartupIgnore, StartupHistory, BackupRestore }
         private DrawerMode _currentDrawerMode;
 
         public class DrawerRowItem
@@ -63,8 +64,8 @@ namespace CleanGuard.Views
             InitializeComponent();
             _isUiReady = true;
 
+            SourceInitialized += MainWindow_SourceInitialized;
             Icon = IconHelper.GetBrandImageSource();
-            ImgBrandLogo.Source = IconHelper.GetBrandImageSource();
 
             LbJunkGroups.ItemsSource = _junkGroups;
             LbStartupItems.ItemsSource = _filteredStartupEntries;
@@ -104,9 +105,39 @@ namespace CleanGuard.Views
                 TxtAutoStartModeDetail.Text = "当前状态：" + AutoStartSelfManager.GetAutoStartModeDescription();
 
                 ChkPopupAutoEnable.IsChecked = AppConfig.Current.AutoBlockPopups;
+                if (DotGuardStatus != null)
+                {
+                    if (AppConfig.Current.AutoBlockPopups)
+                    {
+                        DotGuardStatus.Fill = new SolidColorBrush(Color.FromRgb(10, 10, 11));
+                        DotGuardStatus.Stroke = null;
+                        DotGuardStatus.StrokeThickness = 0;
+                    }
+                    else
+                    {
+                        DotGuardStatus.Fill = Brushes.Transparent;
+                        DotGuardStatus.Stroke = new SolidColorBrush(Color.FromRgb(161, 161, 170));
+                        DotGuardStatus.StrokeThickness = 1.5;
+                    }
+                }
                 ChkEnableWindowRecord.IsChecked = AppConfig.Current.RecordTransientWindows;
                 ChkMinimizeOnClose.IsChecked = AppConfig.Current.MinimizeToTrayOnClose;
                 ChkBalloonOnBlock.IsChecked = AppConfig.Current.ShowTrayBalloonOnBlock;
+
+                if (ChkGameModeSuppress != null) ChkGameModeSuppress.IsChecked = AppConfig.Current.GameModeSuppressPopups;
+                if (ChkSettingsGameModeSuppress != null) ChkSettingsGameModeSuppress.IsChecked = AppConfig.Current.GameModeSuppressPopups;
+                if (ChkGuardStartupRebound != null) ChkGuardStartupRebound.IsChecked = AppConfig.Current.GuardStartupRebound;
+                if (ChkSettingsGuardStartupRebound != null) ChkSettingsGuardStartupRebound.IsChecked = AppConfig.Current.GuardStartupRebound;
+                if (ChkAutoGuardBrokenProxy != null) ChkAutoGuardBrokenProxy.IsChecked = AppConfig.Current.AutoGuardBrokenProxy;
+                if (ChkAutoFixBrokenProxySilent != null) ChkAutoFixBrokenProxySilent.IsChecked = AppConfig.Current.AutoFixBrokenProxySilent;
+                if (TbCommunityRuleUrl != null) TbCommunityRuleUrl.Text = AppConfig.Current.PopupRuleSubscribeUrl ?? "";
+                if (ChkPortableMode != null) ChkPortableMode.IsChecked = File.Exists(AppConfig.PortableFlagPath);
+                if (TxtPortableModeDetail != null)
+                {
+                    TxtPortableModeDetail.Text = AppConfig.IsPortableMode
+                        ? ("当前运行于绿色便携模式 · 数据目录：" + AppConfig.DataDir)
+                        : ("当前运行于标准模式 · 数据目录：" + AppConfig.DataDir);
+                }
 
                 string daysStr = AppConfig.Current.WindowRecordKeepDays.ToString();
                 foreach (object obj in CbKeepRecordDays.Items)
@@ -127,6 +158,12 @@ namespace CleanGuard.Views
             }
         }
 
+        public void SetTopStatusMessage(string msg)
+        {
+            if (TxtTopStatusBanner != null && !string.IsNullOrWhiteSpace(msg))
+                TxtTopStatusBanner.Text = msg;
+        }
+
         public void SwitchToTab(int tabIndex)
         {
             if (!_isUiReady || PageJunk == null) return;
@@ -140,6 +177,7 @@ namespace CleanGuard.Views
             PageNetwork.Visibility = tabIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
             PageSettings.Visibility = tabIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
             ModalDrawerOverlay.Visibility = Visibility.Collapsed;
+            SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
 
             if (tabIndex == 1 && !_startupLoadedOnce)
             {
@@ -196,6 +234,101 @@ namespace CleanGuard.Views
             }
         }
 
+        private void BtnWinMinimize_Click(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        private void BtnWinMaxRestore_Click(object sender, RoutedEventArgs e)
+        {
+            WindowState = (WindowState == WindowState.Maximized) ? WindowState.Normal : WindowState.Maximized;
+        }
+
+        private void BtnWinClose_Click(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        private void MainWindow_SourceInitialized(object sender, EventArgs e)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            NativeMethods.ApplyRoundedBorderlessFrame(hwnd);
+        }
+
+        private void MainWindow_StateChanged(object sender, EventArgs e)
+        {
+            if (RootWindowBorder == null || IconWinMaxRestore == null) return;
+            if (WindowState == WindowState.Maximized)
+            {
+                RootWindowBorder.Padding = new Thickness(7);
+                IconWinMaxRestore.Data = Geometry.Parse("M 2.5,0.5 H 9.5 V 7.5 M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z");
+            }
+            else
+            {
+                RootWindowBorder.Padding = new Thickness(0);
+                IconWinMaxRestore.Data = Geometry.Parse("M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z");
+            }
+        }
+
+        private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                if (SnapshotLightboxOverlay.Visibility == Visibility.Visible)
+                {
+                    SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+                if (ModalDrawerOverlay.Visibility == Visibility.Visible)
+                {
+                    ModalDrawerOverlay.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+                if (TbStartupSearch != null && TbStartupSearch.IsKeyboardFocused && !string.IsNullOrEmpty(TbStartupSearch.Text))
+                {
+                    TbStartupSearch.Text = "";
+                    e.Handled = true;
+                    return;
+                }
+                if (TbPopupRuleSearch != null && TbPopupRuleSearch.IsKeyboardFocused && !string.IsNullOrEmpty(TbPopupRuleSearch.Text))
+                {
+                    TbPopupRuleSearch.Text = "";
+                    e.Handled = true;
+                    return;
+                }
+            }
+            else if (e.Key == Key.F5 && PageStartup.Visibility == Visibility.Visible)
+            {
+                ReloadStartupEntriesAsync();
+                e.Handled = true;
+            }
+            else if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                if (e.Key == Key.F)
+                {
+                    if (PageStartup.Visibility == Visibility.Visible)
+                    {
+                        TbStartupSearch.Focus();
+                        TbStartupSearch.SelectAll();
+                        e.Handled = true;
+                    }
+                    else if (PagePopup.Visibility == Visibility.Visible && ViewPopupRules.Visibility == Visibility.Visible)
+                    {
+                        TbPopupRuleSearch.Focus();
+                        TbPopupRuleSearch.SelectAll();
+                        e.Handled = true;
+                    }
+                }
+                else if (e.Key == Key.D1) { SwitchToTab(0); e.Handled = true; }
+                else if (e.Key == Key.D2) { SwitchToTab(1); e.Handled = true; }
+                else if (e.Key == Key.D3) { SwitchToTab(2); e.Handled = true; }
+                else if (e.Key == Key.D4) { SwitchToTab(3); e.Handled = true; }
+                else if (e.Key == Key.D5) { SwitchToTab(4); e.Handled = true; }
+            }
+        }
+
         // ======================= 模块 0：垃圾清理 =======================
 
         private void RefreshJunkIgnoreCount()
@@ -235,6 +368,7 @@ namespace CleanGuard.Views
             HashSet<JunkCategoryType> cats = new HashSet<JunkCategoryType>();
             if (ChkCatSys.IsChecked == true) cats.Add(JunkCategoryType.SystemGarbage);
             if (ChkCatSoft.IsChecked == true) cats.Add(JunkCategoryType.SoftwareGarbage);
+            if (ChkCatDev != null && ChkCatDev.IsChecked == true) cats.Add(JunkCategoryType.DeveloperCache);
             if (ChkCatReg.IsChecked == true) cats.Add(JunkCategoryType.RegistryGarbage);
             if (ChkCatLnk.IsChecked == true) cats.Add(JunkCategoryType.ShortcutGarbage);
             if (ChkCatTrace.IsChecked == true) cats.Add(JunkCategoryType.UsageTraces);
@@ -251,6 +385,7 @@ namespace CleanGuard.Views
 
             _junkGroups.Clear();
             LbJunkDetailFiles.ItemsSource = null;
+            EmptyJunkDetailHint.Visibility = Visibility.Visible;
             EmptyJunkHint.Visibility = Visibility.Collapsed;
             PbJunkProgress.Visibility = Visibility.Visible;
             PbJunkProgress.Value = 4;
@@ -258,6 +393,7 @@ namespace CleanGuard.Views
             BtnJunkClean.IsEnabled = false;
             TxtJunkHeadline.Text = "正在扫描系统与软件垃圾...";
 
+            Stopwatch scanSw = Stopwatch.StartNew();
             Task.Run(delegate()
             {
                 List<JunkRuleGroup> scanned = _junkEngine.Scan(
@@ -271,6 +407,8 @@ namespace CleanGuard.Views
                         }));
                     },
                     token);
+                scanSw.Stop();
+                double elapsedSec = Math.Max(0.1, scanSw.Elapsed.TotalSeconds);
 
                 Dispatcher.BeginInvoke(new Action(delegate()
                 {
@@ -288,13 +426,14 @@ namespace CleanGuard.Views
                     {
                         EmptyJunkHint.Visibility = Visibility.Visible;
                         TxtJunkHeadline.Text = "电脑很干净，暂未发现可清理垃圾";
-                        TxtJunkSubtitle.Text = "常清理，保持电脑轻盈畅快状态";
+                        TxtJunkSubtitle.Text = string.Format("极速扫描完成（耗时 {0:F1}s），保持电脑轻盈畅快状态", elapsedSec);
                         BtnJunkClean.IsEnabled = false;
                     }
                     else
                     {
                         LbJunkGroups.SelectedIndex = 0;
                         UpdateJunkSelectionBanner();
+                        TxtJunkSubtitle.Text = TxtJunkSubtitle.Text + string.Format("  ·  极速扫描耗时 {0:F1}s", elapsedSec);
                     }
                 }));
             });
@@ -360,6 +499,7 @@ namespace CleanGuard.Views
                         _junkGroups.Remove(doneGroup);
 
                     LbJunkDetailFiles.ItemsSource = null;
+                    EmptyJunkDetailHint.Visibility = Visibility.Visible;
                     if (_junkGroups.Count == 0)
                         EmptyJunkHint.Visibility = Visibility.Visible;
 
@@ -393,14 +533,18 @@ namespace CleanGuard.Views
             JunkRuleGroup sel = LbJunkGroups.SelectedItem as JunkRuleGroup;
             if (sel == null)
             {
-                TxtJunkDetailTitle.Text = "项目文件明细预览";
+                TxtJunkDetailTitle.Text = "项目文件明细";
                 LbJunkDetailFiles.ItemsSource = null;
+                EmptyJunkDetailHint.Visibility = Visibility.Visible;
                 return;
             }
 
-            TxtJunkDetailTitle.Text = string.Format("{0}（前 {1}/{2} 项预览）",
+            TxtJunkDetailTitle.Text = string.Format("{0}（前 {1}/{2} 项）",
                 sel.Name, sel.PreviewEntries.Count, sel.ItemCount);
             LbJunkDetailFiles.ItemsSource = sel.PreviewEntries;
+            EmptyJunkDetailHint.Visibility = (sel.PreviewEntries == null || sel.PreviewEntries.Count == 0)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void LbJunkDetailFiles_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -445,6 +589,7 @@ namespace CleanGuard.Views
                     ActionLabel = "取消忽略"
                 });
             }
+            UpdateDrawerEmptyState();
             ModalDrawerOverlay.Visibility = Visibility.Visible;
         }
 
@@ -454,6 +599,12 @@ namespace CleanGuard.Views
         {
             bool showMs = ChkShowMicrosoftStartup.IsChecked == true;
             TxtStartupHeadline.Text = "正在扫描启动项、系统服务与计划任务...";
+            if (EmptyStartupHint != null && _filteredStartupEntries.Count == 0)
+            {
+                TxtEmptyStartupMsg.Text = "正在扫描系统启动项与服务...";
+                BtnResetStartupFilter.Visibility = Visibility.Collapsed;
+                EmptyStartupHint.Visibility = Visibility.Visible;
+            }
 
             Task.Run(delegate()
             {
@@ -497,6 +648,8 @@ namespace CleanGuard.Views
 
             bool hideDisabled = ChkHideDisabledStartup.IsChecked == true;
             string kw = (TbStartupSearch.Text ?? "").Trim();
+            if (BtnClearStartupSearch != null)
+                BtnClearStartupSearch.Visibility = string.IsNullOrEmpty(kw) ? Visibility.Collapsed : Visibility.Visible;
 
             _filteredStartupEntries.Clear();
             foreach (StartupEntry item in activePool)
@@ -511,6 +664,27 @@ namespace CleanGuard.Views
                 }
                 _filteredStartupEntries.Add(item);
             }
+
+            if (EmptyStartupHint != null)
+            {
+                bool hasFilter = hideDisabled || !string.IsNullOrEmpty(kw);
+                TxtEmptyStartupMsg.Text = hasFilter ? "当前筛选条件下没有匹配的启动项" : "当前分类下暂无可显示项目";
+                BtnResetStartupFilter.Visibility = hasFilter ? Visibility.Visible : Visibility.Collapsed;
+                EmptyStartupHint.Visibility = _filteredStartupEntries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void BtnClearStartupSearch_Click(object sender, RoutedEventArgs e)
+        {
+            TbStartupSearch.Text = "";
+            TbStartupSearch.Focus();
+        }
+
+        private void BtnResetStartupFilter_Click(object sender, RoutedEventArgs e)
+        {
+            ChkHideDisabledStartup.IsChecked = false;
+            TbStartupSearch.Text = "";
+            RefreshStartupCountsAndFilter();
         }
 
         private void StartupSubTab_Changed(object sender, RoutedEventArgs e)
@@ -535,6 +709,7 @@ namespace CleanGuard.Views
             if (entry == null) return;
 
             bool targetState = !entry.IsEnabled;
+            if (_app.StartupGuard != null) _app.StartupGuard.SuspendBriefly();
             string msg;
             if (!_startupEngine.SetEntryEnabled(entry, targetState, true, out msg))
             {
@@ -565,6 +740,7 @@ namespace CleanGuard.Views
                 if (ask != MessageBoxResult.Yes) return;
             }
 
+            if (_app.StartupGuard != null) _app.StartupGuard.SuspendBriefly();
             int success = 0;
             foreach (StartupEntry t in targets)
             {
@@ -615,6 +791,7 @@ namespace CleanGuard.Views
                 return;
             }
 
+            if (_app.StartupGuard != null) _app.StartupGuard.SuspendBriefly();
             string msg;
             if (_startupEngine.DeleteEntry(entry, out msg))
             {
@@ -646,6 +823,7 @@ namespace CleanGuard.Views
                     ActionLabel = "取消忽略"
                 });
             }
+            UpdateDrawerEmptyState();
             ModalDrawerOverlay.Visibility = Visibility.Visible;
         }
 
@@ -667,6 +845,7 @@ namespace CleanGuard.Views
                     Payload = rec
                 });
             }
+            UpdateDrawerEmptyState();
             ModalDrawerOverlay.Visibility = Visibility.Visible;
         }
 
@@ -709,10 +888,14 @@ namespace CleanGuard.Views
                     dlg.Owner = this;
                     if (dlg.ShowDialog() == true && dlg.ResultRule != null)
                     {
+                        string ifeoMsg;
+                        _app.PopupEngine.SyncRuleIfeoState(dlg.ResultRule, out ifeoMsg);
                         _app.PopupEngine.AddOrUpdateRule(dlg.ResultRule);
                         if (NativeMethods.IsWindow(target.Hwnd))
                             _app.PopupEngine.ExecuteIntercept(target.Hwnd, target, dlg.ResultRule);
-                        TxtTopStatusBanner.Text = "已通过截图拦截添加规则并封杀弹窗：" + dlg.ResultRule.Name;
+                        TxtTopStatusBanner.Text = !string.IsNullOrEmpty(ifeoMsg)
+                            ? ifeoMsg
+                            : ("已通过截图拦截添加规则并封杀弹窗：" + dlg.ResultRule.Name);
                     }
                 }
                 else if (picker.QuickCreatedRule != null)
@@ -755,9 +938,9 @@ namespace CleanGuard.Views
         {
             if (_app.PopupEngine == null || TxtPopupHeadline == null) return;
 
-            TxtPopupHeadline.Text = string.Format("已为您累计拦截 {0} 次烦人弹窗", _app.PopupEngine.TotalBlockedCount);
+            TxtPopupHeadline.Text = string.Format("已累计拦截 {0} 次烦人弹窗", _app.PopupEngine.TotalBlockedCount);
             TabPopupRules.Content = string.Format("拦截规则库 ({0})", _app.PopupEngine.Rules.Count);
-            TabPopupRecords.Content = string.Format("窗口记录 · 一闪而过快照 ({0})", _app.PopupEngine.WindowRecords.Count);
+            TabPopupRecords.Content = string.Format("窗口记录快照 ({0})", _app.PopupEngine.WindowRecords.Count);
 
             RefreshPopupRulesList();
             RefreshPopupRecordsList();
@@ -778,6 +961,8 @@ namespace CleanGuard.Views
             if (!_isUiReady || _app.PopupEngine == null || ChkHideUntriggeredRules == null || TbPopupRuleSearch == null) return;
             bool hideZero = ChkHideUntriggeredRules.IsChecked == true;
             string kw = (TbPopupRuleSearch.Text ?? "").Trim();
+            if (BtnClearPopupSearch != null)
+                BtnClearPopupSearch.Visibility = string.IsNullOrEmpty(kw) ? Visibility.Collapsed : Visibility.Visible;
 
             _filteredPopupRules.Clear();
             foreach (PopupRule r in _app.PopupEngine.Rules)
@@ -790,6 +975,40 @@ namespace CleanGuard.Views
                 }
                 _filteredPopupRules.Add(r);
             }
+
+            if (EmptyPopupRuleHint != null)
+                EmptyPopupRuleHint.Visibility = _filteredPopupRules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BtnClearPopupSearch_Click(object sender, RoutedEventArgs e)
+        {
+            TbPopupRuleSearch.Text = "";
+            TbPopupRuleSearch.Focus();
+        }
+
+        private void RecordThumbnail_Click(object sender, MouseButtonEventArgs e)
+        {
+            FrameworkElement fe = sender as FrameworkElement;
+            PopupWindowRecord rec = fe != null ? fe.Tag as PopupWindowRecord : null;
+            if (rec == null) return;
+
+            ImageSource img = rec.SnapshotPreview;
+            if (img == null) return;
+
+            TxtLightboxTitle.Text = string.Format("{0}  ·  {1} ({2}×{3})",
+                rec.DisplayTitle, rec.RegionText, rec.Width, rec.Height);
+            ImgLightboxPreview.Source = img;
+            SnapshotLightboxOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void SnapshotLightbox_Close(object sender, MouseButtonEventArgs e)
+        {
+            SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void BtnCloseLightbox_Click(object sender, RoutedEventArgs e)
+        {
+            SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
         }
 
         private void RefreshPopupRecordsList()
@@ -855,13 +1074,26 @@ namespace CleanGuard.Views
             dlg.Owner = this;
             if (dlg.ShowDialog() == true && dlg.ResultRule != null)
             {
+                string ifeoMsg;
+                _app.PopupEngine.SyncRuleIfeoState(dlg.ResultRule, out ifeoMsg);
                 _app.PopupEngine.AddOrUpdateRule(dlg.ResultRule);
+                if (!string.IsNullOrEmpty(ifeoMsg)) TxtTopStatusBanner.Text = ifeoMsg;
                 RefreshPopupAllViews();
             }
         }
 
         private void ChkSinglePopupRule_Click(object sender, RoutedEventArgs e)
         {
+            CheckBox cb = sender as CheckBox;
+            PopupRule rule = cb != null ? cb.DataContext as PopupRule : null;
+            if (rule != null && rule.Action == PopupBlockAction.IfeoBlock)
+            {
+                string ifeoMsg;
+                if (!_app.PopupEngine.SyncRuleIfeoState(rule, out ifeoMsg))
+                    MessageBox.Show(ifeoMsg, "IFEO 源头禁启提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                else if (!string.IsNullOrEmpty(ifeoMsg))
+                    TxtTopStatusBanner.Text = ifeoMsg;
+            }
             _app.PopupEngine.SaveRules();
         }
 
@@ -875,8 +1107,108 @@ namespace CleanGuard.Views
             dlg.Owner = this;
             if (dlg.ShowDialog() == true)
             {
+                string ifeoMsg;
+                if (!_app.PopupEngine.SyncRuleIfeoState(rule, out ifeoMsg))
+                    MessageBox.Show(ifeoMsg, "IFEO 源头禁启提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                else if (!string.IsNullOrEmpty(ifeoMsg))
+                    TxtTopStatusBanner.Text = ifeoMsg;
                 _app.PopupEngine.SaveRules();
                 RefreshPopupAllViews();
+            }
+        }
+
+        private void ChkGameModeSuppress_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUiEvents) return;
+            AppConfig.Current.GameModeSuppressPopups = ChkGameModeSuppress.IsChecked == true;
+            AppConfig.SaveSettings();
+            RefreshGlobalToggleStates();
+        }
+
+        private void ChkGuardStartupRebound_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUiEvents) return;
+            AppConfig.Current.GuardStartupRebound = ChkGuardStartupRebound.IsChecked == true;
+            AppConfig.SaveSettings();
+            RefreshGlobalToggleStates();
+            TxtTopStatusBanner.Text = AppConfig.Current.GuardStartupRebound
+                ? "已开启启动项防回弹守护：将自动拦截流氓软件偷偷恢复自启"
+                : "已暂停启动项防回弹守护";
+        }
+
+        private void BtnExportPopupRules_Click(object sender, RoutedEventArgs e)
+        {
+            Microsoft.Win32.SaveFileDialog sfd = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "导出清绒弹窗拦截规则包",
+                Filter = "JSON 规则包 (*.json)|*.json",
+                FileName = string.Format("CleanGuard_PopupRules_{0:yyyyMMdd}.json", DateTime.Now)
+            };
+            if (sfd.ShowDialog() == true)
+            {
+                string msg;
+                bool ok = _app.PopupEngine.ExportRulesToFile(sfd.FileName, out msg);
+                TxtTopStatusBanner.Text = msg;
+                MessageBox.Show(msg, ok ? "导出成功" : "导出失败", MessageBoxButton.OK,
+                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnImportPopupRules_Click(object sender, RoutedEventArgs e)
+        {
+            Microsoft.Win32.OpenFileDialog ofd = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "导入弹窗拦截规则包 (JSON)",
+                Filter = "JSON 规则包 (*.json)|*.json|所有文件 (*.*)|*.*"
+            };
+            if (ofd.ShowDialog() == true)
+            {
+                int added, updated;
+                string msg;
+                bool ok = _app.PopupEngine.ImportRulesFromFile(ofd.FileName, out added, out updated, out msg);
+                RefreshPopupAllViews();
+                TxtTopStatusBanner.Text = msg;
+                MessageBox.Show(msg, ok ? "导入完成" : "导入失败", MessageBoxButton.OK,
+                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnUpdateCommunityRules_Click(object sender, RoutedEventArgs e)
+        {
+            string url = (TbCommunityRuleUrl != null && !string.IsNullOrWhiteSpace(TbCommunityRuleUrl.Text))
+                ? TbCommunityRuleUrl.Text.Trim()
+                : AppConfig.Current.PopupRuleSubscribeUrl;
+
+            AppConfig.Current.PopupRuleSubscribeUrl = url;
+            AppConfig.SaveSettings();
+
+            if (BtnUpdateCommunityRules != null) BtnUpdateCommunityRules.IsEnabled = false;
+            TxtTopStatusBanner.Text = "正在从社区规则库拉取最新弹窗拦截规则...";
+
+            Task.Run(delegate()
+            {
+                int added, updated;
+                string msg;
+                bool ok = _app.PopupEngine.DownloadAndMergeCommunityRules(url, out added, out updated, out msg);
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (BtnUpdateCommunityRules != null) BtnUpdateCommunityRules.IsEnabled = true;
+                    RefreshPopupAllViews();
+                    TxtTopStatusBanner.Text = msg;
+                    MessageBox.Show(msg, ok ? "社区规则更新完成" : "规则更新提示", MessageBoxButton.OK,
+                        ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                }));
+            });
+        }
+
+        private void TbCommunityRuleUrl_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUiEvents || TbCommunityRuleUrl == null) return;
+            string u = (TbCommunityRuleUrl.Text ?? "").Trim();
+            if (!string.IsNullOrEmpty(u))
+            {
+                AppConfig.Current.PopupRuleSubscribeUrl = u;
+                AppConfig.SaveSettings();
             }
         }
 
@@ -1164,6 +1496,15 @@ namespace CleanGuard.Views
             MessageBox.Show(msg, "代理清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
+        private void BtnQuickRepairTun_Click(object sender, RoutedEventArgs e)
+        {
+            string msg;
+            bool ok = NetworkRepairEngine.RepairTunAndFakeDnsResidual("", out msg);
+            TxtTopStatusBanner.Text = msg;
+            MessageBox.Show(msg, ok ? "TUN / 假 DNS 清理完成" : "需要管理员权限",
+                MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
         private void BtnQuickFlushDns_Click(object sender, RoutedEventArgs e)
         {
             string msg;
@@ -1217,7 +1558,50 @@ namespace CleanGuard.Views
             if (_suppressUiEvents) return;
             AppConfig.Current.MinimizeToTrayOnClose = ChkMinimizeOnClose.IsChecked == true;
             AppConfig.Current.ShowTrayBalloonOnBlock = ChkBalloonOnBlock.IsChecked == true;
+            if (ChkAutoGuardBrokenProxy != null)
+                AppConfig.Current.AutoGuardBrokenProxy = ChkAutoGuardBrokenProxy.IsChecked == true;
+            if (ChkAutoFixBrokenProxySilent != null)
+                AppConfig.Current.AutoFixBrokenProxySilent = ChkAutoFixBrokenProxySilent.IsChecked == true;
+            if (ChkSettingsGuardStartupRebound != null)
+                AppConfig.Current.GuardStartupRebound = ChkSettingsGuardStartupRebound.IsChecked == true;
+            if (ChkSettingsGameModeSuppress != null)
+                AppConfig.Current.GameModeSuppressPopups = ChkSettingsGameModeSuppress.IsChecked == true;
             AppConfig.SaveSettings();
+            RefreshGlobalToggleStates();
+        }
+
+        private void ChkPortableMode_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUiEvents || ChkPortableMode == null) return;
+            bool target = ChkPortableMode.IsChecked == true;
+            string msg;
+            bool ok = AppConfig.TogglePortableMode(target, out msg);
+            RefreshGlobalToggleStates();
+            MessageBox.Show(msg, ok ? "绿色便携模式设置" : "设置失败", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
+        private void BtnOpenBackupRestore_Click(object sender, RoutedEventArgs e)
+        {
+            _currentDrawerMode = DrawerMode.BackupRestore;
+            TxtDrawerTitle.Text = "一键时光机备份还原中心（注册表 / HOSTS / DNS）";
+            BtnDrawerClearAll.Content = "清空历史备份";
+
+            _drawerRows.Clear();
+            List<BackupEntryInfo> backups = BackupRestoreService.ListAllBackups();
+            foreach (BackupEntryInfo b in backups)
+            {
+                _drawerRows.Add(new DrawerRowItem
+                {
+                    Key = b.FilePath,
+                    Title = b.Title,
+                    Subtitle = b.Subtitle,
+                    ActionLabel = "一键还原",
+                    Payload = b
+                });
+            }
+            UpdateDrawerEmptyState();
+            ModalDrawerOverlay.Visibility = Visibility.Visible;
         }
 
         private void CbKeepRecordDays_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1252,6 +1636,25 @@ namespace CleanGuard.Views
 
         // ======================= 通用抽屉（忽略区 / 优化历史）操作 =======================
 
+        private void UpdateDrawerEmptyState()
+        {
+            bool isEmpty = _drawerRows.Count == 0;
+            if (EmptyDrawerHint != null)
+                EmptyDrawerHint.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+            if (BtnDrawerClearAll != null)
+                BtnDrawerClearAll.IsEnabled = !isEmpty;
+        }
+
+        private void ModalDrawerOverlay_BackgroundClick(object sender, MouseButtonEventArgs e)
+        {
+            ModalDrawerOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void ModalCard_SwallowClick(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+        }
+
         private void BtnCloseDrawer_Click(object sender, RoutedEventArgs e)
         {
             ModalDrawerOverlay.Visibility = Visibility.Collapsed;
@@ -1269,6 +1672,7 @@ namespace CleanGuard.Views
                 AppConfig.SaveSettings();
                 _drawerRows.Remove(row);
                 RefreshJunkIgnoreCount();
+                UpdateDrawerEmptyState();
             }
             else if (_currentDrawerMode == DrawerMode.StartupIgnore)
             {
@@ -1278,6 +1682,7 @@ namespace CleanGuard.Views
                 if (match != null) match.IsIgnored = false;
                 _drawerRows.Remove(row);
                 RefreshStartupCountsAndFilter();
+                UpdateDrawerEmptyState();
             }
             else if (_currentDrawerMode == DrawerMode.StartupHistory)
             {
@@ -1287,6 +1692,7 @@ namespace CleanGuard.Views
                     StartupEntry match = _allStartupEntries.FirstOrDefault(x => string.Equals(x.UniqueKey, rec.UniqueKey, StringComparison.OrdinalIgnoreCase));
                     if (match != null)
                     {
+                        if (_app.StartupGuard != null) _app.StartupGuard.SuspendBriefly();
                         string msg;
                         if (_startupEngine.SetEntryEnabled(match, rec.PreviousEnabledState, false, out msg))
                         {
@@ -1294,6 +1700,7 @@ namespace CleanGuard.Views
                             AppConfig.SaveJson(Path.Combine(AppConfig.DataDir, "startup_history.json"), _startupEngine.History);
                             _drawerRows.Remove(row);
                             RefreshStartupCountsAndFilter();
+                            UpdateDrawerEmptyState();
                             TxtTopStatusBanner.Text = "已恢复启动项原状态：" + match.Name;
                         }
                         else
@@ -1303,8 +1710,25 @@ namespace CleanGuard.Views
                     }
                     else
                     {
-                        MessageBox.Show("未在当前启动项列表中找到该项目（可能已被卸载或需开启「显示微软系统项」）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                        MessageBox.Show("未在当前启动项列表中找到该项目（可能已被卸载或需开启「显示微软项」）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
                     }
+                }
+            }
+            else if (_currentDrawerMode == DrawerMode.BackupRestore)
+            {
+                BackupEntryInfo bak = row.Payload as BackupEntryInfo;
+                if (bak != null)
+                {
+                    if (MessageBox.Show(
+                        string.Format("确定还原 [{0}] 吗？\n时间：{1}", bak.Title, bak.CreatedTime.ToString("yyyy-MM-dd HH:mm:ss")),
+                        "确认一键还原", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                        return;
+
+                    string msg;
+                    bool ok = BackupRestoreService.RestoreBackup(bak, out msg);
+                    TxtTopStatusBanner.Text = msg;
+                    MessageBox.Show(msg, ok ? "还原成功" : "还原提示", MessageBoxButton.OK,
+                        ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
                 }
             }
         }
@@ -1317,6 +1741,7 @@ namespace CleanGuard.Views
                 AppConfig.SaveSettings();
                 _drawerRows.Clear();
                 RefreshJunkIgnoreCount();
+                UpdateDrawerEmptyState();
             }
             else if (_currentDrawerMode == DrawerMode.StartupIgnore)
             {
@@ -1325,6 +1750,7 @@ namespace CleanGuard.Views
                 foreach (StartupEntry s in _allStartupEntries) s.IsIgnored = false;
                 _drawerRows.Clear();
                 RefreshStartupCountsAndFilter();
+                UpdateDrawerEmptyState();
             }
             else if (_currentDrawerMode == DrawerMode.StartupHistory)
             {
@@ -1332,6 +1758,21 @@ namespace CleanGuard.Views
                 AppConfig.SaveJson(Path.Combine(AppConfig.DataDir, "startup_history.json"), _startupEngine.History);
                 _drawerRows.Clear();
                 RefreshStartupCountsAndFilter();
+                UpdateDrawerEmptyState();
+            }
+            else if (_currentDrawerMode == DrawerMode.BackupRestore)
+            {
+                if (MessageBox.Show("确定清空所有历史备份文件吗？（清空后无法再还原旧备份）", "确认清空",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return;
+
+                foreach (DrawerRowItem r in _drawerRows.ToList())
+                {
+                    BackupEntryInfo bak = r.Payload as BackupEntryInfo;
+                    if (bak != null) BackupRestoreService.DeleteBackup(bak);
+                }
+                _drawerRows.Clear();
+                UpdateDrawerEmptyState();
             }
         }
     }

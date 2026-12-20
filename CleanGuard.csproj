@@ -58,9 +58,12 @@
     <Compile Include="Core\PrivilegeHelper.cs" />
     <Compile Include="Core\IconHelper.cs" />
     <Compile Include="Core\ShortcutHelper.cs" />
+    <Compile Include="Core\BackupRestoreService.cs" />
     <Compile Include="Services\AutoStartSelfManager.cs" />
     <Compile Include="Services\GlobalHotkeyService.cs" />
     <Compile Include="Services\TrayService.cs" />
+    <Compile Include="Services\ProxySentinelService.cs" />
+    <Compile Include="Services\StartupGuardService.cs" />
     <Compile Include="Modules\JunkCleaner\JunkModels.cs" />
     <Compile Include="Modules\JunkCleaner\JunkCleanerEngine.cs" />
     <Compile Include="Modules\StartupManager\StartupModels.cs" />

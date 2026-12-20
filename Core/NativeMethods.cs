@@ -13,6 +13,8 @@ namespace CleanGuard.Core
 
         public const uint EVENT_OBJECT_CREATE = 0x8000;
         public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        public const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
         public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
         public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
@@ -36,12 +38,19 @@ namespace CleanGuard.Core
         public const long WS_EX_TRANSPARENT = 0x00000020L;
 
         public const uint WM_CLOSE = 0x0010;
+        public const uint WM_SYSCOMMAND = 0x0112;
+        public const int SC_CLOSE = 0xF060;
         public const int WM_HOTKEY = 0x0312;
+        public const uint SMTO_ABORTIFHUNG = 0x0002;
 
         public const int SW_HIDE = 0;
         public const int SW_SHOWNORMAL = 1;
         public const int SW_SHOW = 5;
         public const int SW_RESTORE = 9;
+
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_SHOWWINDOW = 0x0040;
 
         public const uint GA_ROOT = 2;
         public const uint GW_OWNER = 4;
@@ -50,6 +59,10 @@ namespace CleanGuard.Core
 
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
         public const int DWMWA_CLOAKED = 14;
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWA_BORDER_COLOR = 34;
+        public const int DWMWCP_ROUND = 2;
+        public const uint DWMWA_COLOR_NONE = 0xFFFFFFFEu;
 
         public const uint MOD_ALT = 0x0001;
         public const uint MOD_CONTROL = 0x0002;
@@ -57,6 +70,9 @@ namespace CleanGuard.Core
         public const uint MOD_WIN = 0x0008;
 
         public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        public const uint TOKEN_QUERY = 0x0008;
+        public const int TokenElevation = 20;
+        public const int ERROR_ACCESS_DENIED = 5;
 
         public const int INTERNET_OPTION_SETTINGS_CHANGED = 39;
         public const int INTERNET_OPTION_REFRESH = 37;
@@ -64,6 +80,59 @@ namespace CleanGuard.Core
         public const uint SHERB_NOCONFIRMATION = 0x00000001;
         public const uint SHERB_NOPROGRESSUI = 0x00000002;
         public const uint SHERB_NOSOUND = 0x00000004;
+
+        public const int QUNS_NOT_PRESENT = 1;
+        public const int QUNS_BUSY = 2;
+        public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+        public const int QUNS_PRESENTATION_MODE = 4;
+        public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
+        public const int QUNS_QUIET_TIME = 6;
+        public const int QUNS_APP = 7;
+
+        public const uint FIND_FIRST_EX_LARGE_FETCH = 0x00000002;
+        public const int FindExInfoBasic = 1;
+        public const int FindExSearchNameMatch = 0;
+        public static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+
+        public const int REG_NOTIFY_CHANGE_NAME = 0x00000001;
+        public const int REG_NOTIFY_CHANGE_LAST_SET = 0x00000004;
+        public const uint KEY_NOTIFY = 0x0010;
+        public const uint KEY_READ = 0x20019;
+        public static readonly UIntPtr HKEY_CURRENT_USER = new UIntPtr(0x80000001u);
+        public static readonly UIntPtr HKEY_LOCAL_MACHINE = new UIntPtr(0x80000002u);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct WIN32_FIND_DATAW
+        {
+            public uint dwFileAttributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftCreationTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftLastAccessTime;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ftLastWriteTime;
+            public uint nFileSizeHigh;
+            public uint nFileSizeLow;
+            public uint dwReserved0;
+            public uint dwReserved1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string cFileName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+            public string cAlternateFileName;
+
+            public long FileSize
+            {
+                get { return ((long)nFileSizeHigh << 32) | (long)nFileSizeLow; }
+            }
+
+            public DateTime LastWriteTimeUtc
+            {
+                get
+                {
+                    long ft = ((long)ftLastWriteTime.dwHighDateTime << 32) | (uint)ftLastWriteTime.dwLowDateTime;
+                    if (ft <= 0) return DateTime.MinValue;
+                    try { return DateTime.FromFileTimeUtc(ft); }
+                    catch { return DateTime.MinValue; }
+                }
+            }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -150,8 +219,23 @@ namespace CleanGuard.Core
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam,
+            uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+        [DllImport("user32.dll")]
+        public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
 
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -182,6 +266,26 @@ namespace CleanGuard.Core
         [DllImport("dwmapi.dll")]
         public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
+
+        public static void ApplyRoundedBorderlessFrame(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return;
+            try
+            {
+                int cornerPref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+
+                uint noBorder = DWMWA_COLOR_NONE;
+                DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
+            }
+            catch { }
+        }
+
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern IntPtr OpenProcess(uint processAccess, bool bInheritHandle, uint processId);
 
@@ -191,6 +295,36 @@ namespace CleanGuard.Core
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr hObject);
 
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern IntPtr FindFirstFileExW(
+            string lpFileName, int fInfoLevelId, out WIN32_FIND_DATAW lpFindFileData,
+            int fSearchOp, IntPtr lpSearchFilter, uint dwAdditionalFlags);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern bool FindNextFileW(IntPtr hFindFile, out WIN32_FIND_DATAW lpFindFileData);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool FindClose(IntPtr hFindFile);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool GetTokenInformation(
+            IntPtr TokenHandle, int TokenInformationClass, out int TokenInformation,
+            int TokenInformationLength, out int ReturnLength);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        public static extern int RegOpenKeyEx(
+            UIntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
+
+        [DllImport("advapi32.dll")]
+        public static extern int RegNotifyChangeKeyValue(
+            IntPtr hKey, bool bWatchSubtree, int dwNotifyFilter, IntPtr hEvent, bool fAsynchronous);
+
+        [DllImport("advapi32.dll")]
+        public static extern int RegCloseKey(IntPtr hKey);
+
         [DllImport("gdi32.dll")]
         public static extern bool DeleteObject(IntPtr hObject);
 
@@ -199,6 +333,9 @@ namespace CleanGuard.Core
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHEmptyRecycleBin(IntPtr hwnd, string pszRootPath, uint dwFlags);
+
+        [DllImport("shell32.dll")]
+        public static extern int SHQueryUserNotificationState(out int pquns);
 
         [DllImport("wininet.dll", SetLastError = true)]
         public static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength);
@@ -255,6 +392,51 @@ namespace CleanGuard.Core
                 CloseHandle(hProc);
             }
             return string.Empty;
+        }
+
+        public static bool IsProcessElevatedByPid(uint pid)
+        {
+            if (pid == 0) return false;
+            IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (hProc == IntPtr.Zero) return false;
+            try
+            {
+                IntPtr hToken;
+                if (!OpenProcessToken(hProc, TOKEN_QUERY, out hToken))
+                    return false;
+                try
+                {
+                    int elevated = 0;
+                    int retLen = 0;
+                    if (GetTokenInformation(hToken, TokenElevation, out elevated, sizeof(int), out retLen))
+                        return elevated != 0;
+                }
+                finally
+                {
+                    CloseHandle(hToken);
+                }
+            }
+            finally
+            {
+                CloseHandle(hProc);
+            }
+            return false;
+        }
+
+        public static bool IsUserInFullscreenOrBusy()
+        {
+            try
+            {
+                int state;
+                if (SHQueryUserNotificationState(out state) == 0)
+                {
+                    return state == QUNS_BUSY ||
+                           state == QUNS_RUNNING_D3D_FULL_SCREEN ||
+                           state == QUNS_PRESENTATION_MODE;
+                }
+            }
+            catch { }
+            return false;
         }
     }
 }

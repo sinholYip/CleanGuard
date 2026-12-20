@@ -21,8 +21,6 @@ namespace CleanGuard.Views
         private readonly List<InspectedWindowInfo> _frozenWindows = new List<InspectedWindowInfo>();
         private Bitmap _frozenDesktopBitmap;
 
-        private Matrix _fromDevice = Matrix.Identity;
-        private Matrix _toDevice = Matrix.Identity;
         private System.Drawing.Rectangle _virtualScreenPx;
 
         private InspectedWindowInfo _hoverTarget;
@@ -111,6 +109,7 @@ namespace CleanGuard.Views
                 NativeMethods.GetWindowThreadProcessId(hWnd, out pid);
                 string exePath = NativeMethods.GetProcessPathByPid(pid);
                 string procName = !string.IsNullOrEmpty(exePath) ? Path.GetFileName(exePath) : ("PID:" + pid);
+                bool isElevated = !string.IsNullOrEmpty(procName) && NativeMethods.IsProcessElevatedByPid(pid);
 
                 bool prot = (pid == selfPid) || protectedProcs.Contains(procName) || protectedClasses.Contains(cls);
                 _frozenWindows.Add(new InspectedWindowInfo
@@ -126,7 +125,8 @@ namespace CleanGuard.Views
                     Width = r.Width,
                     Height = r.Height,
                     Region = PopupBlockerEngine.ClassifyWindowRegion(r),
-                    IsProtected = prot
+                    IsProtected = prot,
+                    IsElevated = isElevated
                 });
                 return true;
             }, IntPtr.Zero);
@@ -134,22 +134,27 @@ namespace CleanGuard.Views
 
         private void PopupPickerWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            PresentationSource src = PresentationSource.FromVisual(this);
-            if (src != null && src.CompositionTarget != null)
+            // 用 Win32 SetWindowPos 以真实物理像素严丝合缝铺满整个多屏 VirtualScreen，
+            // 彻底根治“笔记本 150% + 外接显示器 100%”等混合 DPI 缩放下副屏高亮框与裁剪错位问题。
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero && _virtualScreenPx.Width > 0 && _virtualScreenPx.Height > 0)
             {
-                _fromDevice = src.CompositionTarget.TransformFromDevice;
-                _toDevice = src.CompositionTarget.TransformToDevice;
+                NativeMethods.SetWindowPos(
+                    hwnd,
+                    NativeMethods.HWND_TOPMOST,
+                    _virtualScreenPx.Left,
+                    _virtualScreenPx.Top,
+                    _virtualScreenPx.Width,
+                    _virtualScreenPx.Height,
+                    NativeMethods.SWP_SHOWWINDOW);
             }
 
-            System.Windows.Point tl = _fromDevice.Transform(new System.Windows.Point(_virtualScreenPx.Left, _virtualScreenPx.Top));
-            System.Windows.Point br = _fromDevice.Transform(new System.Windows.Point(_virtualScreenPx.Right, _virtualScreenPx.Bottom));
-
-            Left = tl.X;
-            Top = tl.Y;
-            Width = Math.Max(400, br.X - tl.X);
-            Height = Math.Max(300, br.Y - tl.Y);
-
-            Canvas.SetLeft(TopGuideBanner, Math.Max(24, (Width - 650) / 2));
+            UpdateLayout();
+            double canvasW = RootCanvas.ActualWidth > 10 ? RootCanvas.ActualWidth : ActualWidth;
+            System.Drawing.Rectangle primaryPx = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+            double scaleX = canvasW / Math.Max(1, _virtualScreenPx.Width);
+            double primaryCenterCanvasX = ((primaryPx.Left - _virtualScreenPx.Left) + primaryPx.Width / 2.0) * scaleX;
+            Canvas.SetLeft(TopGuideBanner, Math.Max(24, primaryCenterCanvasX - 310));
             Focus();
 
             NativeMethods.POINT cur;
@@ -162,10 +167,12 @@ namespace CleanGuard.Views
         private void Window_MouseMove(object sender, MouseEventArgs e)
         {
             if (_isLockedForConfirm) return;
-            System.Windows.Point dip = e.GetPosition(this);
-            System.Windows.Point screenDip = new System.Windows.Point(Left + dip.X, Top + dip.Y);
-            System.Windows.Point px = _toDevice.Transform(screenDip);
-            UpdateHighlightByPhysicalPoint((int)Math.Round(px.X), (int)Math.Round(px.Y));
+            // 直接读取 Win32 真实物理像素坐标，与 _frozenWindows 物理 RECT 1:1 对齐，零跨屏 DPI 偏移
+            NativeMethods.POINT cur;
+            if (NativeMethods.GetCursorPos(out cur))
+            {
+                UpdateHighlightByPhysicalPoint(cur.X, cur.Y);
+            }
         }
 
         private void UpdateHighlightByPhysicalPoint(int pxX, int pxY)
@@ -188,29 +195,32 @@ namespace CleanGuard.Views
                 return;
             }
 
-            System.Windows.Point winTl = _fromDevice.Transform(new System.Windows.Point(hit.Left, hit.Top));
-            System.Windows.Point winBr = _fromDevice.Transform(new System.Windows.Point(hit.Left + hit.Width, hit.Top + hit.Height));
+            double canvasW = RootCanvas.ActualWidth > 10 ? RootCanvas.ActualWidth : ActualWidth;
+            double canvasH = RootCanvas.ActualHeight > 10 ? RootCanvas.ActualHeight : ActualHeight;
+            double scaleX = canvasW / Math.Max(1, _virtualScreenPx.Width);
+            double scaleY = canvasH / Math.Max(1, _virtualScreenPx.Height);
 
-            Canvas.SetLeft(HighlightBox, winTl.X - Left);
-            Canvas.SetTop(HighlightBox, winTl.Y - Top);
-            HighlightBox.Width = Math.Max(20, winBr.X - winTl.X);
-            HighlightBox.Height = Math.Max(20, winBr.Y - winTl.Y);
+            Canvas.SetLeft(HighlightBox, (hit.Left - _virtualScreenPx.Left) * scaleX);
+            Canvas.SetTop(HighlightBox, (hit.Top - _virtualScreenPx.Top) * scaleY);
+            HighlightBox.Width = Math.Max(20, hit.Width * scaleX);
+            HighlightBox.Height = Math.Max(20, hit.Height * scaleY);
             HighlightBox.Visibility = Visibility.Visible;
 
             if (hit.IsProtected)
             {
-                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68));
+                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(113, 113, 122));
                 StateUnsupported.Visibility = Visibility.Visible;
                 StateHoverPrompt.Visibility = Visibility.Collapsed;
                 TxtUnsupportedProc.Text = string.Format("{0} ({1})", hit.ProcessName, hit.ClassName);
             }
             else
             {
-                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 152, 0));
+                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 255, 255));
                 StateUnsupported.Visibility = Visibility.Collapsed;
                 StateHoverPrompt.Visibility = Visibility.Visible;
-                TxtHoverMeta.Text = string.Format("{0} · {1} ({2}x{3})",
-                    hit.ProcessName, hit.RegionText, hit.Width, hit.Height);
+                string privTag = (hit.IsElevated && !PrivilegeHelper.IsAdministrator()) ? " · 高权限窗口(需提权)" : "";
+                TxtHoverMeta.Text = string.Format("{0} · {1} ({2}×{3}){4}",
+                    hit.ProcessName, hit.RegionText, hit.Width, hit.Height, privTag);
             }
         }
 
@@ -219,7 +229,6 @@ namespace CleanGuard.Views
             if (_isLockedForConfirm) return;
             if (_hoverTarget == null || _hoverTarget.IsProtected) return;
 
-            // 进入火绒 dlg_shot 状态 2：锁定目标框，弹出就地命名与「立即拦截」面板
             _isLockedForConfirm = true;
             Cursor = Cursors.Arrow;
             StateHoverPrompt.Visibility = Visibility.Collapsed;
@@ -228,18 +237,21 @@ namespace CleanGuard.Views
                 ? Path.GetFileNameWithoutExtension(_hoverTarget.ProcessName)
                 : "未知程序";
             TbInlineRuleName.Text = string.Format("{0}弹窗", baseName);
-            TxtConfirmProc.Text = string.Format("程序：{0}  |  位置：{1} ({2}x{3})",
-                _hoverTarget.ProcessName, _hoverTarget.RegionText, _hoverTarget.Width, _hoverTarget.Height);
+            string privNote = (_hoverTarget.IsElevated && !PrivilegeHelper.IsAdministrator()) ? " · 需提权" : "";
+            TxtConfirmProc.Text = string.Format("程序：{0}  |  位置：{1} ({2}×{3}){4}",
+                _hoverTarget.ProcessName, _hoverTarget.RegionText, _hoverTarget.Width, _hoverTarget.Height, privNote);
 
+            double canvasW = RootCanvas.ActualWidth > 10 ? RootCanvas.ActualWidth : ActualWidth;
+            double canvasH = RootCanvas.ActualHeight > 10 ? RootCanvas.ActualHeight : ActualHeight;
             double boxLeft = Canvas.GetLeft(HighlightBox);
             double boxTop = Canvas.GetTop(HighlightBox);
             double boxW = HighlightBox.Width;
             double boxH = HighlightBox.Height;
 
-            double cardLeft = boxLeft + (boxW - 310) / 2;
-            double cardTop = boxTop + (boxH - 185) / 2;
-            cardLeft = Math.Max(12, Math.Min(Width - 325, cardLeft));
-            cardTop = Math.Max(12, Math.Min(Height - 205, cardTop));
+            double cardLeft = boxLeft + (boxW - 324) / 2;
+            double cardTop = boxTop + (boxH - 190) / 2;
+            cardLeft = Math.Max(12, Math.Min(canvasW - 336, cardLeft));
+            cardTop = Math.Max(12, Math.Min(canvasH - 210, cardTop));
 
             Canvas.SetLeft(InlineConfirmCard, cardLeft);
             Canvas.SetTop(InlineConfirmCard, cardTop);

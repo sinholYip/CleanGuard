@@ -9,40 +9,42 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         Cursor="Cross"
+        FontFamily="Microsoft YaHei UI"
         KeyDown="Window_KeyDown"
         MouseMove="Window_MouseMove"
         MouseLeftButtonDown="Window_MouseLeftButtonDown"
         MouseRightButtonDown="Window_MouseRightButtonDown">
     <Grid>
-        <!-- 全屏冻结截图背景层 (与火绒 dlg_shot VLayoutBitmap 一致，防止流氓弹窗失焦闪躲) -->
+        <!-- 全屏冻结截图背景层 -->
         <Image x:Name="ImgFrozenScreen" Stretch="Fill" IsHitTestVisible="False"/>
 
-        <Canvas x:Name="RootCanvas" ClipToBounds="True" Background="#14000000">
-            <!-- 顶部提示横幅 -->
+        <Canvas x:Name="RootCanvas" ClipToBounds="True" Background="#1C000000">
+            <!-- 顶部极简黑白提示横幅 -->
             <Border x:Name="TopGuideBanner"
-                    Canvas.Top="22"
+                    Canvas.Top="24"
                     Canvas.Left="40"
-                    Background="#E81A1D23"
-                    BorderBrush="#FF9800"
-                    BorderThickness="1.5"
-                    CornerRadius="8"
-                    Padding="18,9"
+                    Background="#F20D0D0E"
+                    BorderBrush="#55FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="18,10"
                     IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="9" Height="9" Fill="#FF9800" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBlock Text="截图拦截模式：" Foreground="#FF9800" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
-                    <TextBlock Text="画面已锁定，移动鼠标框选烦人的弹窗并左键点击即可拦截 · 按 Esc 或右键退出"
-                               Foreground="#F5F5F5" FontSize="12.5" Margin="4,0,0,0" VerticalAlignment="Center"/>
+                    <Ellipse Width="7" Height="7" Fill="#FFFFFF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="截图拦截模式" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
+                    <Border Width="1" Height="12" Background="#3F3F46" Margin="12,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="画面已锁定 · 移动鼠标框选弹窗并左键点击拦截 · Esc / 右键退出"
+                               Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
 
-            <!-- 火绒 dlg_shot 核心覆盖框：#B2000000 半透明黑底 + #FF9800 橙色边框 + 三态交互面板 -->
+            <!-- 核心覆盖框：极简黑白高对比描边 + 半透明黑底 -->
             <Border x:Name="HighlightBox"
                     Visibility="Collapsed"
-                    BorderBrush="#FF9800"
-                    BorderThickness="2.5"
-                    Background="#B2000000"
-                    CornerRadius="2">
+                    BorderBrush="#FFFFFF"
+                    BorderThickness="2"
+                    Background="#B80A0A0B"
+                    CornerRadius="4">
                 <Grid>
                     <!-- 状态 0：此窗口不可拦截 -->
                     <StackPanel x:Name="StateUnsupported"
@@ -50,117 +52,105 @@
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
                                 IsHitTestVisible="False">
-                        <TextBlock Text="此窗口不可拦截"
-                                   Foreground="#F87171"
-                                   FontSize="15"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"/>
+                        <Border Background="#27272A" BorderBrush="#52525B" BorderThickness="1" CornerRadius="6" Padding="12,5" HorizontalAlignment="Center">
+                            <TextBlock Text="系统保护窗口 · 不可拦截"
+                                       Foreground="#D4D4D8"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"/>
+                        </Border>
                         <TextBlock x:Name="TxtUnsupportedProc"
-                                   Foreground="#BFBFBF"
+                                   Foreground="#A1A1AA"
                                    FontSize="11.5"
-                                   Margin="0,6,0,0"
+                                   Margin="0,8,0,0"
                                    HorizontalAlignment="Center"/>
                     </StackPanel>
 
-                    <!-- 状态 1：点击拦截此窗口 / 按Esc键退出截图拦截 -->
+                    <!-- 状态 1：点击拦截此窗口 -->
                     <StackPanel x:Name="StateHoverPrompt"
                                 Visibility="Visible"
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
                                 IsHitTestVisible="False">
-                        <TextBlock Text="点击拦截此窗口"
-                                   Foreground="#FFFFFF"
-                                   FontSize="15"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"/>
-                        <TextBlock Text="按 Esc 键退出截图拦截"
-                                   Foreground="#D0D5DD"
-                                   FontSize="12"
-                                   Margin="0,6,0,0"
-                                   HorizontalAlignment="Center"/>
+                        <Border Background="#FFFFFF" CornerRadius="7" Padding="14,6" HorizontalAlignment="Center">
+                            <TextBlock Text="点击拦截此窗口"
+                                       Foreground="#0A0A0B"
+                                       FontSize="13.5"
+                                       FontWeight="Bold"/>
+                        </Border>
                         <TextBlock x:Name="TxtHoverMeta"
-                                   Foreground="#FFB74D"
+                                   Foreground="#E4E4E7"
                                    FontSize="11.5"
-                                   Margin="0,8,0,0"
+                                   Margin="0,9,0,0"
                                    HorizontalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="按 Esc 或右键退出"
+                                   Foreground="#8E8E93"
+                                   FontSize="11"
+                                   Margin="0,4,0,0"
+                                   HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- 状态 2：左键点击锁定后弹出的火绒式就地确认面板（即使目标弹窗极小也能完整显示） -->
+            <!-- 状态 2：左键锁定后就地确认面板 -->
             <Border x:Name="InlineConfirmCard"
                     Visibility="Collapsed"
-                    Width="310"
-                    Background="#F21E2229"
-                    BorderBrush="#FF9800"
-                    BorderThickness="2"
-                    CornerRadius="8"
-                    Padding="16,14"
+                    Width="324"
+                    Background="#F7111113"
+                    BorderBrush="#3F3F46"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="18,16"
                     Cursor="Arrow">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
-                        <TextBlock Text="截图拦截弹窗" Foreground="#FF9800" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="确认拦截规则" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
                         <Button Content="✕"
-                                Width="24" Height="22"
+                                Width="26" Height="24"
                                 HorizontalAlignment="Right"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                Foreground="#98A2B3"
+                                Foreground="#A1A1AA"
                                 Cursor="Hand"
+                                FocusVisualStyle="{x:Null}"
                                 Click="BtnCancelConfirm_Click"/>
                     </DockPanel>
 
-                    <TextBlock x:Name="TxtConfirmProc" Foreground="#D0D5DD" FontSize="11.5" Margin="0,0,0,10" TextTrimming="CharacterEllipsis"/>
-
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="52"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="弹窗：" Foreground="#F5F5F5" FontSize="13" VerticalAlignment="Center"/>
-                        <TextBox x:Name="TbInlineRuleName"
-                                 Grid.Column="1"
-                                 Height="28"
-                                 VerticalContentAlignment="Center"
-                                 Padding="8,0"
-                                 Background="#2C313A"
-                                 Foreground="#FFFFFF"
-                                 CaretBrush="#FF9800"
-                                 BorderBrush="#55FFFFFF"/>
-                    </Grid>
+                    <TextBlock x:Name="TxtConfirmProc" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,0,12" TextTrimming="CharacterEllipsis"/>
 
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="52"/>
+                            <ColumnDefinition Width="48"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="方式：" Foreground="#F5F5F5" FontSize="12.5" VerticalAlignment="Center"/>
+                        <TextBlock Text="名称" Foreground="#D4D4D8" FontSize="12.5" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TbInlineRuleName"
+                                 Grid.Column="1"
+                                 Style="{StaticResource MonoDarkTextBox}"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="48"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="方式" Foreground="#D4D4D8" FontSize="12.5" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <RadioButton x:Name="RbCloseMode" Content="关闭弹窗" IsChecked="True" Foreground="#E4E7EC" Margin="0,0,14,0" VerticalContentAlignment="Center"/>
-                            <RadioButton x:Name="RbHideMode" Content="仅隐藏" Foreground="#E4E7EC" VerticalContentAlignment="Center"/>
+                            <RadioButton x:Name="RbCloseMode" Content="关闭弹窗" IsChecked="True" Style="{StaticResource DarkMonoRadio}" Margin="0,0,18,0"/>
+                            <RadioButton x:Name="RbHideMode" Content="仅隐藏" Style="{StaticResource DarkMonoRadio}"/>
                         </StackPanel>
                     </Grid>
 
                     <DockPanel>
                         <Button Content="高级规则..."
-                                Height="30"
-                                Padding="10,0"
-                                Background="Transparent"
-                                BorderBrush="#55FFFFFF"
-                                BorderThickness="1"
-                                Foreground="#D0D5DD"
-                                Cursor="Hand"
+                                Style="{StaticResource DarkOutlineButton}"
+                                Height="32"
                                 Click="BtnOpenAdvanced_Click"/>
                         <Button Content="立即拦截"
-                                Width="104"
-                                Height="30"
+                                Style="{StaticResource InverseMonoButton}"
+                                Width="108"
+                                Height="32"
                                 HorizontalAlignment="Right"
-                                Background="#FF9800"
-                                BorderBrush="#F57C00"
-                                Foreground="#1F1F1F"
-                                FontWeight="Bold"
-                                Cursor="Hand"
                                 Click="BtnInlineBlock_Click"/>
                     </DockPanel>
                 </StackPanel>

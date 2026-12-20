@@ -54,11 +54,21 @@ namespace CleanGuard.Modules.NetworkRepair
             list.Add(new NetworkDiagItem
             {
                 Id = "net_proxy",
-                Title = "IE / 系统代理配置",
-                NormalDescription = "检查是否残留失效的系统代理服务器导致网页无法打开",
-                DetailText = "检查是否残留失效的系统代理服务器导致网页无法打开",
+                Title = "三轨代理残留配置",
+                NormalDescription = "联合检查系统代理 (WinINET)、WinHTTP 与终端环境变量代理是否存在死端口残留",
+                DetailText = "联合检查系统代理 (WinINET)、WinHTTP 与终端环境变量代理是否存在死端口残留",
                 CanIgnore = true,
                 RequiresAdminForRepair = false
+            });
+
+            list.Add(new NetworkDiagItem
+            {
+                Id = "net_tun_residual",
+                Title = "TUN 虚拟网卡与假 DNS 残留",
+                NormalDescription = "检查 Clash / Mihomo / v2rayN 等代理退出后是否残留 Wintun 路由或 198.18.* / 127.0.0.1 假 DNS",
+                DetailText = "检查 Clash / Mihomo / v2rayN 等代理退出后是否残留 Wintun 路由或 198.18.* / 127.0.0.1 假 DNS",
+                CanIgnore = true,
+                RequiresAdminForRepair = true
             });
 
             list.Add(new NetworkDiagItem
@@ -157,6 +167,9 @@ namespace CleanGuard.Modules.NetworkRepair
                             break;
                         case "net_proxy":
                             CheckSystemProxy(out resultState, out detail, out ctx);
+                            break;
+                        case "net_tun_residual":
+                            CheckTunAndFakeDnsResidual(out resultState, out detail, out ctx);
                             break;
                         case "net_dns":
                             CheckDnsServiceAndResolve(out resultState, out detail, out ctx);
@@ -286,6 +299,9 @@ namespace CleanGuard.Modules.NetworkRepair
                     case "net_proxy":
                         return ClearResidualSystemProxy(out message);
 
+                    case "net_tun_residual":
+                        return RepairTunAndFakeDnsResidual(item.DetectedContextData, out message);
+
                     case "net_dns":
                         return RepairDnsConfiguration(item.DetectedContextData, out message);
 
@@ -350,7 +366,12 @@ namespace CleanGuard.Modules.NetworkRepair
                     PrivilegeHelper.RunHiddenCommand("netsh.exe", "winhttp reset proxy", 5000);
                 }
 
-                message = "已关闭残留的失效系统代理并立即刷新网络直连";
+                // 同步清理已失效的用户级终端代理环境变量（防止 Git / Python / Node / CLI 断网报错）
+                int clearedEnvCount = ClearBrokenUserProxyEnvVars();
+
+                message = clearedEnvCount > 0
+                    ? string.Format("已关闭残留系统代理、刷新直连，并同步清理 {0} 个失效环境变量代理", clearedEnvCount)
+                    : "已关闭残留的失效系统代理并立即刷新网络直连";
                 return true;
             }
             catch (Exception ex)
@@ -589,75 +610,438 @@ namespace CleanGuard.Modules.NetworkRepair
         private void CheckSystemProxy(out NetDiagState state, out string detail, out string ctx)
         {
             ctx = string.Empty;
+            List<string> brokenItems = new List<string>();
+            List<string> aliveItems = new List<string>();
+
+            // 1. 检查 WinINET / 系统代理 (HKCU\Internet Settings)
             string inetKey = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(inetKey, false))
                 {
-                    if (key == null)
+                    if (key != null)
                     {
-                        state = NetDiagState.Normal;
-                        detail = "未启用系统代理，采用正常直连模式";
-                        return;
-                    }
+                        int proxyEnable = Convert.ToInt32(key.GetValue("ProxyEnable") ?? 0);
+                        string proxyServer = Convert.ToString(key.GetValue("ProxyServer") ?? "").Trim();
+                        string pacUrl = Convert.ToString(key.GetValue("AutoConfigURL") ?? "").Trim();
 
-                    int proxyEnable = Convert.ToInt32(key.GetValue("ProxyEnable") ?? 0);
-                    string proxyServer = Convert.ToString(key.GetValue("ProxyServer") ?? "").Trim();
-                    string pacUrl = Convert.ToString(key.GetValue("AutoConfigURL") ?? "").Trim();
-
-                    if (proxyEnable == 0 && string.IsNullOrEmpty(pacUrl))
-                    {
-                        state = NetDiagState.Normal;
-                        detail = "未设置 IE/系统代理服务器，直连状态正常";
-                        return;
-                    }
-
-                    if (proxyEnable != 0 && !string.IsNullOrEmpty(proxyServer))
-                    {
-                        string host;
-                        int port;
-                        if (TryParseProxyEndpoint(proxyServer, out host, out port))
+                        if (proxyEnable != 0 && !string.IsNullOrEmpty(proxyServer))
                         {
-                            long ms;
-                            bool alive = TryTcpConnect(host, port, 1200, out ms);
-                            if (!alive)
+                            string host;
+                            int port;
+                            if (TryParseProxyEndpoint(proxyServer, out host, out port))
                             {
-                                state = NetDiagState.Anomaly;
-                                ctx = proxyServer;
-                                detail = string.Format("系统代理异常：已开启代理 ({0}:{1}) 但该端口无响应（代理软件退出后残留，会导致全网网页打不开）", host, port);
-                                return;
+                                long ms;
+                                if (!TryTcpConnect(host, port, 1000, out ms))
+                                {
+                                    brokenItems.Add(string.Format("系统代理 {0}:{1} 无响应", host, port));
+                                    ctx = proxyServer;
+                                }
+                                else
+                                {
+                                    aliveItems.Add(string.Format("系统代理 {0}:{1} ({2}ms)", host, port, ms));
+                                }
                             }
                             else
                             {
-                                state = NetDiagState.Normal;
-                                detail = string.Format("检测到系统代理 ({0}:{1}) 端口在线响应正常 ({2}ms)", host, port, ms);
-                                return;
+                                brokenItems.Add("系统代理格式异常(" + proxyServer + ")");
                             }
                         }
-                        else
-                        {
-                            state = NetDiagState.Anomaly;
-                            detail = "系统代理服务器地址格式异常：" + proxyServer;
-                            return;
-                        }
-                    }
 
-                    if (!string.IsNullOrEmpty(pacUrl))
-                    {
-                        bool pacOk = TryHttpProbe(pacUrl, 1500);
-                        if (!pacOk)
+                        if (!string.IsNullOrEmpty(pacUrl))
                         {
-                            state = NetDiagState.Anomaly;
-                            detail = "自动代理配置脚本 (PAC) 地址无法访问：" + pacUrl;
-                            return;
+                            if (!TryHttpProbe(pacUrl, 1400))
+                                brokenItems.Add("PAC 脚本无法访问(" + pacUrl + ")");
                         }
                     }
                 }
             }
             catch { }
 
+            // 2. 检查 WinHTTP 代理残留（影响 Windows 更新、商店与系统服务）
+            try
+            {
+                Tuple<int, string> wh = PrivilegeHelper.RunHiddenCommand("netsh.exe", "winhttp show proxy", 3000);
+                if (wh.Item1 == 0 && !string.IsNullOrEmpty(wh.Item2))
+                {
+                    string outText = wh.Item2;
+                    bool isDirect = outText.IndexOf("Direct access", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    outText.IndexOf("直接访问", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!isDirect)
+                    {
+                        foreach (string line in outText.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            int colonIdx = line.IndexOf(':');
+                            if (colonIdx <= 0) continue;
+                            string rhs = line.Substring(colonIdx + 1).Trim();
+                            string whHost;
+                            int whPort;
+                            if (TryParseProxyEndpoint(rhs, out whHost, out whPort))
+                            {
+                                long ms;
+                                if (!TryTcpConnect(whHost, whPort, 900, out ms))
+                                    brokenItems.Add(string.Format("WinHTTP 代理 {0}:{1} 无响应", whHost, whPort));
+                                else
+                                    aliveItems.Add(string.Format("WinHTTP {0}:{1}", whHost, whPort));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // 3. 检查用户环境变量代理 (HTTP_PROXY / HTTPS_PROXY / ALL_PROXY)
+            string[] envNames = new string[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy" };
+            HashSet<string> checkedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string en in envNames)
+            {
+                try
+                {
+                    string val = Environment.GetEnvironmentVariable(en, EnvironmentVariableTarget.User);
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+                    string eh;
+                    int ep;
+                    if (TryParseProxyEndpoint(val, out eh, out ep))
+                    {
+                        string epKey = eh + ":" + ep;
+                        if (checkedEndpoints.Contains(epKey)) continue;
+                        checkedEndpoints.Add(epKey);
+                        long ms;
+                        if (!TryTcpConnect(eh, ep, 900, out ms))
+                            brokenItems.Add(string.Format("环境变量 {0} ({1}:{2}) 无响应", en, eh, ep));
+                        else
+                            aliveItems.Add(string.Format("{0}={1}:{2}", en, eh, ep));
+                    }
+                }
+                catch { }
+            }
+
+            if (brokenItems.Count > 0)
+            {
+                state = NetDiagState.Anomaly;
+                detail = "代理残留异常：" + string.Join("；", brokenItems.ToArray()) + "（代理软件退出后残留会导致网页/命令行断网）";
+                return;
+            }
+
             state = NetDiagState.Normal;
-            detail = "系统代理设置检查正常";
+            detail = aliveItems.Count > 0
+                ? ("检测到在线代理端口运行正常：" + string.Join("，", aliveItems.ToArray()))
+                : "未设置系统/WinHTTP/环境变量代理，直连状态正常";
+        }
+
+        private void CheckTunAndFakeDnsResidual(out NetDiagState state, out string detail, out string ctx)
+        {
+            ctx = string.Empty;
+            List<string> tunUpNics = new List<string>();
+            List<string> fakeDnsNics = new List<string>();
+            List<string> issues = new List<string>();
+
+            bool proxyCoreRunning = IsAnyProxyCoreProcessRunning();
+
+            try
+            {
+                foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up ||
+                        nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                        continue;
+
+                    string combined = (nic.Name + " " + nic.Description).ToLowerInvariant();
+                    bool isTunNic = combined.Contains("wintun") ||
+                                    combined.Contains("mihomo") ||
+                                    combined.Contains("clash") ||
+                                    combined.Contains("sing-box") ||
+                                    combined.Contains("flclash") ||
+                                    combined.Contains("nekobox") ||
+                                    combined.Contains("meta") && combined.Contains("tun") ||
+                                    combined.Contains("tap-windows");
+
+                    if (isTunNic)
+                    {
+                        tunUpNics.Add(nic.Name);
+                    }
+
+                    // 检查所有活动网卡上是否存在 198.18.* (Clash Fake-IP 段) 或 127.0.0.1 回环 DNS
+                    IPInterfaceProperties props = nic.GetIPProperties();
+                    foreach (IPAddress dns in props.DnsAddresses)
+                    {
+                        if (dns.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string dnsStr = dns.ToString();
+                        if (dnsStr.StartsWith("198.18.") || dnsStr == "127.0.0.1")
+                        {
+                            long ms;
+                            bool localDnsAlive = TryTcpConnect(dnsStr, 53, 600, out ms);
+                            if (!proxyCoreRunning && !localDnsAlive)
+                            {
+                                if (!fakeDnsNics.Contains(nic.Name)) fakeDnsNics.Add(nic.Name);
+                                issues.Add(string.Format("网卡 [{0}] 残留失效假 DNS ({1})", nic.Name, dnsStr));
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (tunUpNics.Count > 0 && !proxyCoreRunning)
+            {
+                issues.Add(string.Format("检测到已残留的 TUN 虚拟网卡 [{0}]（对应代理核心进程未运行）",
+                    string.Join(", ", tunUpNics.ToArray())));
+            }
+
+            if (issues.Count > 0)
+            {
+                state = NetDiagState.Anomaly;
+                ctx = string.Format("TUN={0};DNS={1}",
+                    string.Join("|", tunUpNics.ToArray()),
+                    string.Join("|", fakeDnsNics.ToArray()));
+                detail = "TUN/假DNS残留：" + string.Join("；", issues.ToArray());
+                return;
+            }
+
+            state = NetDiagState.Normal;
+            if (tunUpNics.Count > 0 && proxyCoreRunning)
+            {
+                detail = string.Format("检测到 TUN 虚拟网卡 [{0}] 与代理核心运行正常，自动放行",
+                    string.Join(", ", tunUpNics.ToArray()));
+            }
+            else
+            {
+                detail = "未发现残留 TUN 虚拟网卡或 198.18.* / 127.0.0.1 虚假 DNS";
+            }
+        }
+
+        public static bool RepairTunAndFakeDnsResidual(string ctx, out string message)
+        {
+            List<string> tunNics = new List<string>();
+            List<string> dnsNics = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(ctx))
+            {
+                foreach (string seg in ctx.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (seg.StartsWith("TUN=", StringComparison.OrdinalIgnoreCase))
+                        tunNics.AddRange(seg.Substring(4).Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
+                    else if (seg.StartsWith("DNS=", StringComparison.OrdinalIgnoreCase))
+                        dnsNics.AddRange(seg.Substring(4).Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
+                }
+            }
+
+            // 若未传上下文（例如从哨兵主动触发），现场重新扫描
+            if (tunNics.Count == 0 && dnsNics.Count == 0)
+            {
+                try
+                {
+                    bool coreRunning = IsAnyProxyCoreProcessRunning();
+                    if (!coreRunning)
+                    {
+                        foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                        {
+                            if (nic.OperationalStatus != OperationalStatus.Up ||
+                                nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                                continue;
+
+                            string combined = (nic.Name + " " + nic.Description).ToLowerInvariant();
+                            if (combined.Contains("wintun") || combined.Contains("mihomo") ||
+                                combined.Contains("clash") || combined.Contains("sing-box"))
+                            {
+                                tunNics.Add(nic.Name);
+                            }
+
+                            foreach (IPAddress dns in nic.GetIPProperties().DnsAddresses)
+                            {
+                                string s = dns.ToString();
+                                if (s.StartsWith("198.18.") || s == "127.0.0.1")
+                                {
+                                    if (!dnsNics.Contains(nic.Name)) dnsNics.Add(nic.Name);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (!PrivilegeHelper.IsAdministrator())
+            {
+                message = "清理残留 TUN 虚拟网卡与网卡假 DNS 需要管理员权限，请点击右上角「提权模式」。";
+                return false;
+            }
+
+            int fixedCount = 0;
+
+            foreach (string nicName in dnsNics.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                // 备份原 DNS 配置后再恢复为 DHCP 自动获取
+                BackupAdapterDns(nicName);
+                Tuple<int, string> r = PrivilegeHelper.RunHiddenCommand(
+                    "netsh.exe", string.Format("interface ip set dns name=\"{0}\" source=dhcp", nicName), 6000);
+                if (r.Item1 == 0) fixedCount++;
+            }
+
+            foreach (string tunName in tunNics.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                Tuple<int, string> r = PrivilegeHelper.RunHiddenCommand(
+                    "netsh.exe", string.Format("interface set interface \"{0}\" admin=disable", tunName), 6000);
+                if (r.Item1 == 0) fixedCount++;
+            }
+
+            // 清理可能残留的 Fake-IP 198.18.0.0 路由并刷新 DNS 缓存
+            PrivilegeHelper.RunHiddenCommand("route.exe", "delete 198.18.0.0", 4000);
+            PrivilegeHelper.RunHiddenCommand("ipconfig.exe", "/flushdns", 5000);
+
+            message = fixedCount > 0
+                ? string.Format("已清理 {0} 处残留 TUN 虚拟网卡 / 虚假 DNS 配置，并刷新网络路由与 DNS 缓存", fixedCount)
+                : "已执行残留 198.18.* 路由清理与 DNS 缓存刷新";
+            return true;
+        }
+
+        private static bool IsAnyProxyCoreProcessRunning()
+        {
+            string[] coreKeywords = new string[]
+            {
+                "clash", "mihomo", "verge", "v2ray", "xray", "sing-box", "singbox",
+                "hysteria", "flclash", "nekobox", "nekoray", "shadowsocks", "trojan",
+                "sparkle", "nyanpasu", "v2rayn", "wireguard", "tailscale", "openvpn", "mihomo-alpha"
+            };
+            try
+            {
+                foreach (Process p in Process.GetProcesses())
+                {
+                    try
+                    {
+                        string pn = (p.ProcessName ?? "").ToLowerInvariant();
+                        for (int i = 0; i < coreKeywords.Length; i++)
+                        {
+                            if (pn.Contains(coreKeywords[i]))
+                                return true;
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static int ClearBrokenUserProxyEnvVars()
+        {
+            int count = 0;
+            string[] envNames = new string[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy" };
+            foreach (string en in envNames)
+            {
+                try
+                {
+                    string val = Environment.GetEnvironmentVariable(en, EnvironmentVariableTarget.User);
+                    if (string.IsNullOrWhiteSpace(val)) continue;
+                    string h;
+                    int p;
+                    if (TryParseProxyEndpoint(val, out h, out p))
+                    {
+                        long ms;
+                        if (!TryTcpConnect(h, p, 800, out ms))
+                        {
+                            Environment.SetEnvironmentVariable(en, null, EnvironmentVariableTarget.User);
+                            count++;
+                        }
+                    }
+                }
+                catch { }
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// 供后台「假断网自动急救哨兵」调用的超轻量级检测入口：
+        /// 快速检查是否存在死端口代理残留或无代理核心支撑的 TUN/FakeIP DNS 残留。
+        /// </summary>
+        public static bool QuickProbeBrokenProxyOrTun(out string endpointKey, out string summary, out bool isTunIssue)
+        {
+            endpointKey = string.Empty;
+            summary = string.Empty;
+            isTunIssue = false;
+
+            // 1. 优先极速检查 WinINET 系统代理（仅当 ProxyEnable == 1 时才触发 TCP 探测，平时零开销）
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", false))
+                {
+                    if (key != null)
+                    {
+                        int proxyEnable = Convert.ToInt32(key.GetValue("ProxyEnable") ?? 0);
+                        string proxyServer = Convert.ToString(key.GetValue("ProxyServer") ?? "").Trim();
+                        if (proxyEnable != 0 && !string.IsNullOrEmpty(proxyServer))
+                        {
+                            string host;
+                            int port;
+                            if (TryParseProxyEndpoint(proxyServer, out host, out port))
+                            {
+                                long ms;
+                                if (!TryTcpConnect(host, port, 800, out ms))
+                                {
+                                    endpointKey = "PROXY:" + host + ":" + port;
+                                    summary = string.Format("系统代理 {0}:{1}", host, port);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // 2. 轻量检查物理网卡上是否存在残留的 198.18.* / 127.0.0.1 FakeIP DNS 且代理核心未运行
+            try
+            {
+                foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up ||
+                        nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                        continue;
+
+                    foreach (IPAddress dns in nic.GetIPProperties().DnsAddresses)
+                    {
+                        if (dns.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string dnsStr = dns.ToString();
+                        if (dnsStr.StartsWith("198.18.") || dnsStr == "127.0.0.1")
+                        {
+                            if (!IsAnyProxyCoreProcessRunning())
+                            {
+                                long ms;
+                                if (!TryTcpConnect(dnsStr, 53, 500, out ms))
+                                {
+                                    isTunIssue = true;
+                                    endpointKey = "TUN:" + nic.Name + ":" + dnsStr;
+                                    summary = string.Format("网卡 [{0}] 残留 TUN/假 DNS ({1})", nic.Name, dnsStr);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        private static void BackupAdapterDns(string activeNicName)
+        {
+            if (string.IsNullOrWhiteSpace(activeNicName)) return;
+            try
+            {
+                Tuple<int, string> oldShow = PrivilegeHelper.RunHiddenCommand(
+                    "netsh.exe", string.Format("interface ip show dns \"{0}\"", activeNicName), 5000);
+                string bakPath = Path.Combine(AppConfig.BackupDir,
+                    string.Format("DNS_Backup_{0:yyyyMMdd_HHmmss}.txt", DateTime.Now));
+                string content = string.Format("# Adapter: {0}\r\n{1}", activeNicName, oldShow.Item2 ?? "");
+                File.WriteAllText(bakPath, content, Encoding.UTF8);
+            }
+            catch { }
         }
 
         private void CheckDnsServiceAndResolve(out NetDiagState state, out string detail, out string activeNicName)
@@ -867,11 +1251,7 @@ namespace CleanGuard.Modules.NetworkRepair
             if (PrivilegeHelper.IsAdministrator() && !string.IsNullOrWhiteSpace(activeNicName))
             {
                 // 备份原网卡 DNS 信息并设置为可靠公共 DNS (阿里 223.5.5.5 + 腾讯 119.29.29.29)
-                Tuple<int, string> oldShow = PrivilegeHelper.RunHiddenCommand(
-                    "netsh.exe", string.Format("interface ip show dns \"{0}\"", activeNicName), 5000);
-                string bakPath = Path.Combine(AppConfig.BackupDir,
-                    string.Format("DNS_Backup_{0:yyyyMMdd_HHmmss}.txt", DateTime.Now));
-                try { File.WriteAllText(bakPath, oldShow.Item2, Encoding.UTF8); } catch { }
+                BackupAdapterDns(activeNicName);
 
                 PrivilegeHelper.RunHiddenCommand(
                     "netsh.exe",

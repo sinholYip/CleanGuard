@@ -13,9 +13,18 @@ namespace CleanGuard.Core
         public bool ShowTrayBalloonOnBlock { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public int WindowRecordKeepDays { get; set; }
+
+        // P0/P2 主动哨兵与高级防护配置
+        public bool AutoGuardBrokenProxy { get; set; }
+        public bool AutoFixBrokenProxySilent { get; set; }
+        public bool GuardStartupRebound { get; set; }
+        public bool GameModeSuppressPopups { get; set; }
+        public string PopupRuleSubscribeUrl { get; set; }
+
         public List<string> JunkIgnoredIds { get; set; }
         public List<string> StartupIgnoredKeys { get; set; }
         public List<string> NetworkIgnoredIds { get; set; }
+        public List<string> GuardedDisabledStartupKeys { get; set; }
 
         public UserSettings()
         {
@@ -24,15 +33,26 @@ namespace CleanGuard.Core
             ShowTrayBalloonOnBlock = false;
             MinimizeToTrayOnClose = true;
             WindowRecordKeepDays = 7;
+
+            AutoGuardBrokenProxy = true;
+            AutoFixBrokenProxySilent = true;
+            GuardStartupRebound = true;
+            GameModeSuppressPopups = true;
+            PopupRuleSubscribeUrl = "https://raw.githubusercontent.com/sinholYip/CleanGuard/main/community_rules.json";
+
             JunkIgnoredIds = new List<string>();
             StartupIgnoredKeys = new List<string>();
             NetworkIgnoredIds = new List<string>();
+            GuardedDisabledStartupKeys = new List<string>();
         }
     }
 
     public static class AppConfig
     {
         private static readonly object SyncLock = new object();
+        public const string PortableFlagFileName = "portable.flag";
+        public static readonly bool IsPortableMode;
+        public static readonly string PortableFlagPath;
         public static readonly string DataDir;
         public static readonly string SnapDir;
         public static readonly string BackupDir;
@@ -42,15 +62,67 @@ namespace CleanGuard.Core
 
         static AppConfig()
         {
-            DataDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "CleanGuard");
+            string exeDir = AppDomain.CurrentDomain.BaseDirectory ?? Environment.CurrentDirectory;
+            PortableFlagPath = Path.Combine(exeDir, PortableFlagFileName);
+            IsPortableMode = File.Exists(PortableFlagPath);
+
+            if (IsPortableMode)
+            {
+                DataDir = Path.Combine(exeDir, "CleanGuardData");
+            }
+            else
+            {
+                DataDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "CleanGuard");
+            }
+
             SnapDir = Path.Combine(DataDir, "PopupSnaps");
             BackupDir = Path.Combine(DataDir, "Backups");
             SettingsPath = Path.Combine(DataDir, "settings.json");
 
             EnsureDirectories();
             LoadSettings();
+        }
+
+        public static bool TogglePortableMode(bool enable, out string message)
+        {
+            try
+            {
+                if (enable)
+                {
+                    File.WriteAllText(PortableFlagPath, "CleanGuard Portable Mode Enabled at " + DateTime.Now.ToString("O"), Encoding.UTF8);
+                    string portableData = Path.Combine(Path.GetDirectoryName(PortableFlagPath) ?? "", "CleanGuardData");
+                    if (!Directory.Exists(portableData)) Directory.CreateDirectory(portableData);
+                    // 迁移当前配置和规则到便携目录，避免切换后丢失
+                    CopyFileIfExists(Path.Combine(DataDir, "settings.json"), Path.Combine(portableData, "settings.json"));
+                    CopyFileIfExists(Path.Combine(DataDir, "popup_rules.json"), Path.Combine(portableData, "popup_rules.json"));
+                    CopyFileIfExists(Path.Combine(DataDir, "popup_stats.json"), Path.Combine(portableData, "popup_stats.json"));
+                    message = "已开启绿色便携模式（已生成 portable.flag 并同步配置至同目录 CleanGuardData），重启软件后生效。";
+                    return true;
+                }
+                else
+                {
+                    if (File.Exists(PortableFlagPath)) File.Delete(PortableFlagPath);
+                    message = "已关闭绿色便携模式（已移除 portable.flag），重启软件后恢复使用系统本地数据目录。";
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "切换便携模式失败（请检查程序所在目录是否有写入权限）：" + ex.Message;
+                return false;
+            }
+        }
+
+        private static void CopyFileIfExists(string src, string dst)
+        {
+            try
+            {
+                if (File.Exists(src) && !string.Equals(src, dst, StringComparison.OrdinalIgnoreCase))
+                    File.Copy(src, dst, true);
+            }
+            catch { }
         }
 
         public static void EnsureDirectories()
@@ -72,7 +144,10 @@ namespace CleanGuard.Core
                 if (Current.JunkIgnoredIds == null) Current.JunkIgnoredIds = new List<string>();
                 if (Current.StartupIgnoredKeys == null) Current.StartupIgnoredKeys = new List<string>();
                 if (Current.NetworkIgnoredIds == null) Current.NetworkIgnoredIds = new List<string>();
+                if (Current.GuardedDisabledStartupKeys == null) Current.GuardedDisabledStartupKeys = new List<string>();
                 if (Current.WindowRecordKeepDays <= 0) Current.WindowRecordKeepDays = 7;
+                if (string.IsNullOrWhiteSpace(Current.PopupRuleSubscribeUrl))
+                    Current.PopupRuleSubscribeUrl = "https://raw.githubusercontent.com/sinholYip/CleanGuard/main/community_rules.json";
             }
         }
 

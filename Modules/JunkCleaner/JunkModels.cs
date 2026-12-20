@@ -12,7 +12,8 @@ namespace CleanGuard.Modules.JunkCleaner
         SoftwareGarbage = 1,
         RegistryGarbage = 2,
         ShortcutGarbage = 3,
-        UsageTraces = 4
+        UsageTraces = 4,
+        DeveloperCache = 5
     }
 
     public enum JunkEntryKind
@@ -21,7 +22,9 @@ namespace CleanGuard.Modules.JunkCleaner
         DirectoryContent,
         RegistryValue,
         RegistryKey,
-        RecycleBin
+        RecycleBin,
+        DismComponentCleanup,
+        HibernateFileDisable
     }
 
     public class JunkDetailEntry
@@ -37,6 +40,8 @@ namespace CleanGuard.Modules.JunkCleaner
             {
                 if (Kind == JunkEntryKind.RegistryKey || Kind == JunkEntryKind.RegistryValue)
                     return "注册表项";
+                if (Kind == JunkEntryKind.DismComponentCleanup)
+                    return SizeBytes > 0 ? ("约 " + AppConfig.FormatSize(SizeBytes)) : "组件存储";
                 return AppConfig.FormatSize(SizeBytes);
             }
         }
@@ -110,6 +115,7 @@ namespace CleanGuard.Modules.JunkCleaner
                     case JunkCategoryType.RegistryGarbage: return "注册表垃圾";
                     case JunkCategoryType.ShortcutGarbage: return "快捷方式";
                     case JunkCategoryType.UsageTraces: return "使用痕迹";
+                    case JunkCategoryType.DeveloperCache: return "开发缓存";
                     default: return "其他";
                 }
             }

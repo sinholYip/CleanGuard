@@ -16,7 +16,10 @@ namespace CleanGuard.Services
         public event Action OnStartPicker;
         public event Action<bool> OnAutoBlockChanged;
         public event Action<bool> OnAutoStartChanged;
+        public event Action OnQuickClearProxy;
         public event Action OnExitApp;
+
+        private Action _pendingBalloonClickAction;
 
         public void Initialize()
         {
@@ -50,6 +53,9 @@ namespace CleanGuard.Services
             ToolStripMenuItem miNet = new ToolStripMenuItem("断网修复");
             miNet.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(3); };
 
+            ToolStripMenuItem miClearProxy = new ToolStripMenuItem("一键清除残留代理 (恢复直连)");
+            miClearProxy.Click += delegate { if (OnQuickClearProxy != null) OnQuickClearProxy(); };
+
             _miAutoStart = new ToolStripMenuItem("开机自动启动");
             _miAutoStart.CheckOnClick = true;
             _miAutoStart.Checked = AutoStartSelfManager.IsAutoStartEnabled();
@@ -70,6 +76,7 @@ namespace CleanGuard.Services
             menu.Items.Add(miStartup);
             menu.Items.Add(miPopup);
             menu.Items.Add(miNet);
+            menu.Items.Add(miClearProxy);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_miAutoStart);
             menu.Items.Add(miExit);
@@ -86,6 +93,15 @@ namespace CleanGuard.Services
             _notifyIcon.ContextMenuStrip = menu;
             _notifyIcon.Visible = true;
             _notifyIcon.DoubleClick += delegate { if (OnOpenMain != null) OnOpenMain(); };
+            _notifyIcon.BalloonTipClicked += delegate
+            {
+                Action act = _pendingBalloonClickAction;
+                _pendingBalloonClickAction = null;
+                if (act != null)
+                {
+                    try { act(); } catch { }
+                }
+            };
         }
 
         public void SyncCheckStates()
@@ -96,10 +112,16 @@ namespace CleanGuard.Services
 
         public void ShowNotification(string title, string text, ToolTipIcon icon)
         {
+            ShowNotification(title, text, icon, null);
+        }
+
+        public void ShowNotification(string title, string text, ToolTipIcon icon, Action onClick)
+        {
             if (_notifyIcon == null) return;
             try
             {
-                _notifyIcon.ShowBalloonTip(2500, title, text, icon);
+                _pendingBalloonClickAction = onClick;
+                _notifyIcon.ShowBalloonTip(3200, title, text, icon);
             }
             catch { }
         }

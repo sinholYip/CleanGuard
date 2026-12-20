@@ -5,25 +5,61 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Windows.Threading;
 using CleanGuard.Core;
+using Microsoft.Win32;
 
 namespace CleanGuard.Modules.PopupBlocker
 {
     public class PopupBlockerEngine : IDisposable
     {
+        private class PidCacheEntry
+        {
+            public string ExecutablePath;
+            public string ProcessName;
+            public bool IsElevated;
+            public DateTime CachedAtUtc;
+        }
+
+        private class CommunityRulePackDto
+        {
+            public string version { get; set; }
+            public List<PopupRule> rules { get; set; }
+        }
+
         private readonly string _rulesPath;
         private readonly string _recordsPath;
         private readonly string _statsPath;
         private readonly uint _selfPid;
 
         private IntPtr _winEventHookShow;
+        private IntPtr _winEventHookLocation;
+        private IntPtr _winEventHookName;
+        private IntPtr _winEventHookForeground;
         private NativeMethods.WinEventDelegate _winEventDelegate;
         private DispatcherTimer _sweepTimer;
+        private DispatcherTimer _saveDebounceTimer;
+
+        private bool _rulesDirty;
+        private bool _recordsDirty;
+        private bool _statsDirty;
+
+        private IntPtr _lastLegitForegroundHwnd = IntPtr.Zero;
+        private uint _lastLegitForegroundPid = 0;
+        private DateTime _lastFullscreenQueryUtc = DateTime.MinValue;
+        private bool _cachedFullscreenBusy = false;
 
         private readonly HashSet<long> _recordedWindowHandles = new HashSet<long>();
         private readonly Dictionary<long, DateTime> _recentlyBlockedHandles = new Dictionary<long, DateTime>();
+        private readonly Dictionary<long, int> _handleEscalationCounts = new Dictionary<long, int>();
+        private readonly Dictionary<long, DateTime> _winEventThrottle = new Dictionary<long, DateTime>();
+        private readonly Dictionary<uint, PidCacheEntry> _pidCache = new Dictionary<uint, PidCacheEntry>();
+        private readonly Dictionary<string, DateTime> _uipiWarnedProcs = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         public List<PopupRule> Rules { get; private set; }
         public List<PopupWindowRecord> WindowRecords { get; private set; }
@@ -32,19 +68,33 @@ namespace CleanGuard.Modules.PopupBlocker
 
         public event Action<PopupRule, PopupWindowRecord> OnPopupBlocked;
         public event Action<PopupWindowRecord> OnWindowRecorded;
+        public event Action<PopupRule, InspectedWindowInfo> OnUipiElevationNeeded;
 
         private static readonly HashSet<string> ProtectedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "explorer.exe", "dwm.exe", "SearchHost.exe", "SearchApp.exe", "SearchUI.exe",
             "ShellExperienceHost.exe", "StartMenuExperienceHost.exe", "TextInputHost.exe",
             "LockApp.exe", "Taskmgr.exe", "sihost.exe", "csrss.exe", "winlogon.exe",
-            "consent.exe", "SystemSettings.exe", "ctfmon.exe", "Widgets.exe"
+            "consent.exe", "SystemSettings.exe", "ctfmon.exe", "Widgets.exe",
+            "svchost.exe", "lsass.exe", "services.exe", "smss.exe", "wininit.exe",
+            "CleanGuard.exe"
+        };
+
+        // 禁止对系统/浏览器/IDE/通讯主程序启用强杀或 IFEO 源头禁启，防止误操作导致无法使用常用软件
+        private static readonly HashSet<string> KillAndIfeoDeniedProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "explorer.exe", "dwm.exe", "svchost.exe", "csrss.exe", "winlogon.exe", "lsass.exe",
+            "services.exe", "smss.exe", "wininit.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+            "conhost.exe", "Taskmgr.exe", "regedit.exe", "mmc.exe", "msiexec.exe", "rundll32.exe",
+            "systray.exe", "CleanGuard.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+            "WeChat.exe", "Weixin.exe", "QQ.exe", "Feishu.exe", "DingTalk.exe", "Code.exe",
+            "devenv.exe", "wps.exe", "et.exe", "wpp.exe", "WINWORD.EXE", "EXCEL.EXE", "POWERPNT.EXE"
         };
 
         private static readonly HashSet<string> ProtectedClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
-            "NotifyIconOverflowWindow", "#32768", " tooltips_class32", "SysShadow",
+            "NotifyIconOverflowWindow", "#32768", "tooltips_class32", "SysShadow",
             "IME", "MSCTFIME UI", "Windows.UI.Core.CoreWindow"
         };
 
@@ -63,35 +113,139 @@ namespace CleanGuard.Modules.PopupBlocker
         {
             if (_sweepTimer != null) return;
 
-            // 1. WinEventHook 实时监听新窗口显示 (毫秒级响应)
+            // 1. 多事件 WinEventHook 实时监听：显示 / 滑入位移 / 延迟改标题 / 前台焦点变化
             _winEventDelegate = new NativeMethods.WinEventDelegate(OnWinEventCallback);
-            _winEventHookShow = NativeMethods.SetWinEventHook(
-                NativeMethods.EVENT_OBJECT_SHOW,
-                NativeMethods.EVENT_OBJECT_SHOW,
-                IntPtr.Zero,
-                _winEventDelegate,
-                0, 0,
-                NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS);
+            uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
 
-            // 2. 轻量周期巡检（捕获异步延迟加载标题或位置的弹窗）
+            _winEventHookShow = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_OBJECT_SHOW, NativeMethods.EVENT_OBJECT_SHOW,
+                IntPtr.Zero, _winEventDelegate, 0, 0, flags);
+
+            _winEventHookLocation = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_OBJECT_LOCATIONCHANGE, NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+                IntPtr.Zero, _winEventDelegate, 0, 0, flags);
+
+            _winEventHookName = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_OBJECT_NAMECHANGE, NativeMethods.EVENT_OBJECT_NAMECHANGE,
+                IntPtr.Zero, _winEventDelegate, 0, 0, flags);
+
+            _winEventHookForeground = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_SYSTEM_FOREGROUND, NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero, _winEventDelegate, 0, 0, flags);
+
+            // 2. 低耗兜底巡检（降低至 1.8 秒，结合 PID 缓存降低 90% 后台 CPU 开销）
             _sweepTimer = new DispatcherTimer();
-            _sweepTimer.Interval = TimeSpan.FromMilliseconds(950);
+            _sweepTimer.Interval = TimeSpan.FromMilliseconds(1800);
             _sweepTimer.Tick += delegate { SweepVisibleWindows(); };
             _sweepTimer.Start();
+
+            // 3. 5 秒延迟防抖合并写盘，杜绝高频弹窗时反复全量序列化 JSON
+            _saveDebounceTimer = new DispatcherTimer();
+            _saveDebounceTimer.Interval = TimeSpan.FromSeconds(5);
+            _saveDebounceTimer.Tick += delegate
+            {
+                _saveDebounceTimer.Stop();
+                FlushPendingSaves();
+            };
         }
 
         private void OnWinEventCallback(
             IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (idObject != NativeMethods.OBJID_WINDOW || hwnd == IntPtr.Zero) return;
-            if (IsPickerActive) return;
+            if (hwnd == IntPtr.Zero || IsPickerActive) return;
+
+            if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
+            {
+                TrackLegitForegroundWindow(hwnd);
+                return;
+            }
+
+            if (idObject != NativeMethods.OBJID_WINDOW) return;
+
+            // 对高频 LOCATIONCHANGE / NAMECHANGE 按句柄节流（350ms 内不重复检测同一窗口）
+            if (eventType == NativeMethods.EVENT_OBJECT_LOCATIONCHANGE ||
+                eventType == NativeMethods.EVENT_OBJECT_NAMECHANGE)
+            {
+                long key = hwnd.ToInt64();
+                DateTime lastAt;
+                DateTime now = DateTime.UtcNow;
+                if (_winEventThrottle.TryGetValue(key, out lastAt) && (now - lastAt).TotalMilliseconds < 350)
+                    return;
+                if (_winEventThrottle.Count > 512) _winEventThrottle.Clear();
+                _winEventThrottle[key] = now;
+            }
 
             try
             {
                 InspectAndProcessSingleWindow(hwnd);
             }
             catch { }
+        }
+
+        private void TrackLegitForegroundWindow(IntPtr hwnd)
+        {
+            try
+            {
+                uint pid;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0 || pid == _selfPid) return;
+                NativeMethods.RECT r = NativeMethods.GetAccurateWindowRect(hwnd);
+                // 仅记录尺寸较大的正常主窗口作为焦点还原目标，避免把弹窗自身当成合法前台
+                if (r.Width >= 600 && r.Height >= 400)
+                {
+                    _lastLegitForegroundHwnd = hwnd;
+                    _lastLegitForegroundPid = pid;
+                }
+            }
+            catch { }
+        }
+
+        private bool IsFullscreenOrGameModeActive()
+        {
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastFullscreenQueryUtc).TotalSeconds < 2.0)
+                return _cachedFullscreenBusy;
+            _lastFullscreenQueryUtc = now;
+            _cachedFullscreenBusy = NativeMethods.IsUserInFullscreenOrBusy();
+            return _cachedFullscreenBusy;
+        }
+
+        private PidCacheEntry GetCachedProcessInfo(uint pid)
+        {
+            DateTime now = DateTime.UtcNow;
+            PidCacheEntry cached;
+            if (_pidCache.TryGetValue(pid, out cached))
+            {
+                if ((now - cached.CachedAtUtc).TotalSeconds < 30)
+                    return cached;
+            }
+
+            if (_pidCache.Count > 512)
+            {
+                List<uint> expiredKeys = new List<uint>();
+                foreach (KeyValuePair<uint, PidCacheEntry> kv in _pidCache)
+                {
+                    if ((now - kv.Value.CachedAtUtc).TotalSeconds >= 30)
+                        expiredKeys.Add(kv.Key);
+                }
+                foreach (uint k in expiredKeys) _pidCache.Remove(k);
+                if (_pidCache.Count > 512) _pidCache.Clear();
+            }
+
+            string exePath = NativeMethods.GetProcessPathByPid(pid);
+            string procName = !string.IsNullOrEmpty(exePath) ? Path.GetFileName(exePath) : "";
+            bool elevated = !string.IsNullOrEmpty(procName) && NativeMethods.IsProcessElevatedByPid(pid);
+
+            PidCacheEntry entry = new PidCacheEntry
+            {
+                ExecutablePath = exePath,
+                ProcessName = procName,
+                IsElevated = elevated,
+                CachedAtUtc = now
+            };
+            _pidCache[pid] = entry;
+            return entry;
         }
 
         public void SweepVisibleWindows()
@@ -138,8 +292,9 @@ namespace CleanGuard.Modules.PopupBlocker
             if (ProtectedClasses.Contains(className) || className.IndexOf("Shadow", StringComparison.OrdinalIgnoreCase) >= 0)
                 return;
 
-            string exePath = NativeMethods.GetProcessPathByPid(pid);
-            string procName = !string.IsNullOrEmpty(exePath) ? Path.GetFileName(exePath) : "";
+            PidCacheEntry pInfo = GetCachedProcessInfo(pid);
+            string exePath = pInfo.ExecutablePath;
+            string procName = pInfo.ProcessName;
             if (ProtectedProcesses.Contains(procName))
                 return;
 
@@ -159,17 +314,19 @@ namespace CleanGuard.Modules.PopupBlocker
                 Width = rect.Width,
                 Height = rect.Height,
                 Region = region,
-                IsProtected = false
+                IsProtected = false,
+                IsElevated = pInfo.IsElevated
             };
+
+            long handleKey = hWnd.ToInt64();
 
             // 1. 规则匹配拦截
             if (AppConfig.Current.AutoBlockPopups)
             {
-                long handleKey = hWnd.ToInt64();
                 DateTime lastBlockedTime;
                 if (_recentlyBlockedHandles.TryGetValue(handleKey, out lastBlockedTime))
                 {
-                    if ((DateTime.UtcNow - lastBlockedTime).TotalSeconds < 5)
+                    if ((DateTime.UtcNow - lastBlockedTime).TotalSeconds < 2.5)
                         return;
                 }
 
@@ -180,21 +337,63 @@ namespace CleanGuard.Modules.PopupBlocker
                     ExecuteIntercept(hWnd, info, matched);
                     return;
                 }
+
+                // 2. 全屏/游戏免打扰防抢焦点：处于全屏 D3D 游戏或演示时，自动静默隐藏非前景进程的置顶小弹窗并还原焦点
+                if (AppConfig.Current.GameModeSuppressPopups &&
+                    pid != _lastLegitForegroundPid &&
+                    IsFullscreenOrGameModeActive() &&
+                    LooksLikePopupCandidate(hWnd, style, info))
+                {
+                    _recentlyBlockedHandles[handleKey] = DateTime.UtcNow;
+                    SuppressFullscreenIntruder(hWnd, info);
+                    return;
+                }
             }
 
-            // 2. 疑似一闪而过的小弹窗快照记录（窗口记录功能）
+            // 3. 疑似一闪而过的小弹窗快照记录（窗口记录功能）
             if (AppConfig.Current.RecordTransientWindows)
             {
-                long key = hWnd.ToInt64();
-                if (!_recordedWindowHandles.Contains(key))
+                if (!_recordedWindowHandles.Contains(handleKey))
                 {
                     if (LooksLikePopupCandidate(hWnd, style, info))
                     {
-                        _recordedWindowHandles.Add(key);
+                        _recordedWindowHandles.Add(handleKey);
                         RecordTransientPopup(info);
                     }
                 }
             }
+        }
+
+        private void SuppressFullscreenIntruder(IntPtr hWnd, InspectedWindowInfo info)
+        {
+            if (!PrivilegeHelper.IsAdministrator() && info.IsElevated) return;
+
+            NativeMethods.ShowWindow(hWnd, NativeMethods.SW_HIDE);
+            NativeMethods.MoveWindow(hWnd, -32000, -32000, info.Width, info.Height, false);
+            RestoreLegitFocusIfStolen(hWnd);
+
+            if (!_recordedWindowHandles.Contains(hWnd.ToInt64()))
+            {
+                _recordedWindowHandles.Add(hWnd.ToInt64());
+                RecordTransientPopup(info);
+            }
+        }
+
+        private void RestoreLegitFocusIfStolen(IntPtr blockedHwnd)
+        {
+            try
+            {
+                IntPtr curFg = NativeMethods.GetForegroundWindow();
+                if ((curFg == blockedHwnd || curFg == IntPtr.Zero) &&
+                    _lastLegitForegroundHwnd != IntPtr.Zero &&
+                    _lastLegitForegroundHwnd != blockedHwnd &&
+                    NativeMethods.IsWindow(_lastLegitForegroundHwnd) &&
+                    NativeMethods.IsWindowVisible(_lastLegitForegroundHwnd))
+                {
+                    NativeMethods.SetForegroundWindow(_lastLegitForegroundHwnd);
+                }
+            }
+            catch { }
         }
 
         private PopupRule MatchRule(InspectedWindowInfo info)
@@ -232,7 +431,6 @@ namespace CleanGuard.Modules.PopupBlocker
                 if (r.MaxHeight > 0 && info.Height > r.MaxHeight)
                     continue;
 
-                // 防止全空通配误杀
                 if (string.IsNullOrWhiteSpace(r.ProcessName) &&
                     string.IsNullOrWhiteSpace(r.ClassName) &&
                     string.IsNullOrWhiteSpace(r.TitleKeyword))
@@ -243,21 +441,67 @@ namespace CleanGuard.Modules.PopupBlocker
             return null;
         }
 
-        public void ExecuteIntercept(IntPtr hWnd, InspectedWindowInfo info, PopupRule rule)
+        public bool ExecuteIntercept(IntPtr hWnd, InspectedWindowInfo info, PopupRule rule)
         {
-            // 先抓拍弹窗快照，再关闭或隐藏
+            // UIPI 权限隔离感知：普通权限无法操作管理员进程窗口，避免假拦截+1
+            bool isSelfAdmin = PrivilegeHelper.IsAdministrator();
+            if (!isSelfAdmin && info.IsElevated)
+            {
+                NotifyUipiNeededThrottled(rule, info);
+                return false;
+            }
+
+            // 先抓拍弹窗快照，再执行拦截梯队
             string snapPath = CaptureWindowSnapshot(hWnd, info.Left, info.Top, info.Width, info.Height);
             if (!string.IsNullOrEmpty(snapPath) && string.IsNullOrEmpty(rule.SnapshotPath))
                 rule.SnapshotPath = snapPath;
 
-            if (rule.Action == PopupBlockAction.HideWindow)
+            bool intercepted = false;
+            long hKey = hWnd.ToInt64();
+            int prevAttempts = 0;
+            _handleEscalationCounts.TryGetValue(hKey, out prevAttempts);
+
+            if (rule.Action == PopupBlockAction.IfeoBlock)
+            {
+                string ifeoMsg;
+                if (isSelfAdmin && !string.IsNullOrWhiteSpace(rule.ProcessName))
+                    ApplyIfeoBlock(rule.ProcessName, true, out ifeoMsg);
+
+                // 同时结束/关闭当前已弹出的实例
+                intercepted = TryKillIfSafe(info.ProcessId, info.ProcessName) ||
+                              TryCloseOrHideWindowEscalated(hWnd, info, prevAttempts);
+            }
+            else if (rule.Action == PopupBlockAction.TerminateProcess)
+            {
+                intercepted = TryKillIfSafe(info.ProcessId, info.ProcessName);
+                if (!intercepted)
+                    intercepted = TryCloseOrHideWindowEscalated(hWnd, info, prevAttempts);
+            }
+            else if (rule.Action == PopupBlockAction.HideWindow)
             {
                 NativeMethods.ShowWindow(hWnd, NativeMethods.SW_HIDE);
+                NativeMethods.MoveWindow(hWnd, -32000, -32000, info.Width, info.Height, false);
+                intercepted = true;
             }
             else
             {
-                NativeMethods.PostMessage(hWnd, NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                intercepted = TryCloseOrHideWindowEscalated(hWnd, info, prevAttempts);
             }
+
+            if (!intercepted)
+            {
+                int err = Marshal.GetLastWin32Error();
+                if (!isSelfAdmin && err == NativeMethods.ERROR_ACCESS_DENIED)
+                {
+                    NotifyUipiNeededThrottled(rule, info);
+                }
+                return false;
+            }
+
+            _handleEscalationCounts[hKey] = prevAttempts + 1;
+            if (_handleEscalationCounts.Count > 256) _handleEscalationCounts.Clear();
+
+            RestoreLegitFocusIfStolen(hWnd);
 
             rule.BlockCount++;
             rule.LastTriggerText = DateTime.Now.ToString("MM-dd HH:mm");
@@ -282,16 +526,320 @@ namespace CleanGuard.Modules.PopupBlocker
 
             WindowRecords.Insert(0, rec);
             TrimRecordsList();
-            SaveAll();
+            ScheduleDebouncedSave(true, true, true);
 
             if (OnPopupBlocked != null) OnPopupBlocked(rule, rec);
+            return true;
+        }
+
+        private bool TryCloseOrHideWindowEscalated(IntPtr hWnd, InspectedWindowInfo info, int prevAttempts)
+        {
+            // 第 1 阶：温和 WM_CLOSE
+            bool posted = NativeMethods.PostMessage(hWnd, NativeMethods.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            if (!posted && Marshal.GetLastWin32Error() == NativeMethods.ERROR_ACCESS_DENIED)
+                return false;
+
+            // 第 2 阶：同步发送 SC_CLOSE（带 120ms 防卡死超时，应对忽略 WM_CLOSE 的框架弹窗）
+            IntPtr dummy;
+            NativeMethods.SendMessageTimeout(
+                hWnd, NativeMethods.WM_SYSCOMMAND, new IntPtr(NativeMethods.SC_CLOSE), IntPtr.Zero,
+                NativeMethods.SMTO_ABORTIFHUNG, 120, out dummy);
+
+            // 第 3 阶：若同一顽固窗口句柄此前关不掉并复活，升级为彻底隐藏 + 移出屏幕外
+            if (prevAttempts >= 1 && NativeMethods.IsWindow(hWnd) && NativeMethods.IsWindowVisible(hWnd))
+            {
+                NativeMethods.ShowWindow(hWnd, NativeMethods.SW_HIDE);
+                NativeMethods.MoveWindow(hWnd, -32000, -32000, info.Width, info.Height, false);
+            }
+
+            return true;
+        }
+
+        private bool TryKillIfSafe(uint pid, string procName)
+        {
+            if (pid == 0 || pid == _selfPid || string.IsNullOrWhiteSpace(procName))
+                return false;
+            if (IsKillOrIfeoForbidden(procName))
+                return false;
+
+            try
+            {
+                Process p = Process.GetProcessById((int)pid);
+                if (p != null && !p.HasExited)
+                {
+                    p.Kill();
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private void NotifyUipiNeededThrottled(PopupRule rule, InspectedWindowInfo info)
+        {
+            string key = info.ProcessName ?? rule.ProcessName ?? "unknown";
+            DateTime lastWarn;
+            if (_uipiWarnedProcs.TryGetValue(key, out lastWarn) && (DateTime.UtcNow - lastWarn).TotalMinutes < 5)
+                return;
+            _uipiWarnedProcs[key] = DateTime.UtcNow;
+            if (OnUipiElevationNeeded != null) OnUipiElevationNeeded(rule, info);
+        }
+
+        // ================= P2: IFEO 源头零闪烁禁启 =================
+
+        public static bool IsKillOrIfeoForbidden(string processName)
+        {
+            if (string.IsNullOrWhiteSpace(processName)) return true;
+            string name = Path.GetFileName(processName.Trim());
+            return ProtectedProcesses.Contains(name) || KillAndIfeoDeniedProcesses.Contains(name);
+        }
+
+        public static bool ApplyIfeoBlock(string processName, bool enable, out string message)
+        {
+            message = string.Empty;
+            if (string.IsNullOrWhiteSpace(processName) || processName == "*")
+            {
+                message = "源头禁启 (IFEO) 必须指定具体独立的广告进程名（如 SohuNews.exe）。";
+                return false;
+            }
+
+            string exeName = Path.GetFileName(processName.Trim());
+            if (!exeName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                message = "源头禁启目标必须为 .exe 可执行文件名。";
+                return false;
+            }
+
+            if (enable && IsKillOrIfeoForbidden(exeName))
+            {
+                message = string.Format("安全保护：禁止对系统核心或常用主程序 [{0}] 启用 IFEO 源头禁启（建议使用关闭窗口或仅隐藏模式）。", exeName);
+                return false;
+            }
+
+            if (!PrivilegeHelper.IsAdministrator())
+            {
+                message = "启用或解除 IFEO 源头禁启需要管理员权限，请先点击右上角「提权模式」。";
+                return false;
+            }
+
+            string subKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\" + exeName;
+            try
+            {
+                if (enable)
+                {
+                    using (RegistryKey key = Registry.LocalMachine.CreateSubKey(subKey))
+                    {
+                        if (key != null)
+                        {
+                            // systray.exe 为 Windows 自带 0ms 静默空桩，彻底无黑框无闪烁退出
+                            key.SetValue("Debugger", "systray.exe", RegistryValueKind.String);
+                            message = string.Format("已对 [{0}] 启用 IFEO 源头禁启（今后启动瞬间零闪烁拦截）", exeName);
+                            return true;
+                        }
+                    }
+                }
+                else
+                {
+                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(subKey, true))
+                    {
+                        if (key != null)
+                        {
+                            string cur = Convert.ToString(key.GetValue("Debugger") ?? "");
+                            if (cur.IndexOf("systray.exe", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                key.DeleteValue("Debugger", false);
+                            }
+                            if (key.ValueCount == 0 && key.SubKeyCount == 0)
+                            {
+                                Registry.LocalMachine.DeleteSubKey(subKey, false);
+                            }
+                        }
+                    }
+                    message = string.Format("已解除 [{0}] 的 IFEO 源头禁启", exeName);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "配置 IFEO 失败：" + ex.Message;
+                return false;
+            }
+
+            message = "无法访问 IFEO 注册表项";
+            return false;
+        }
+
+        public bool SyncRuleIfeoState(PopupRule rule, out string message)
+        {
+            message = string.Empty;
+            if (rule == null || string.IsNullOrWhiteSpace(rule.ProcessName)) return true;
+            if (rule.Action == PopupBlockAction.IfeoBlock)
+            {
+                return ApplyIfeoBlock(rule.ProcessName, rule.IsEnabled, out message);
+            }
+            // 若用户从 IFEO 改回其他模式，尝试清理可能残留的 IFEO
+            if (PrivilegeHelper.IsAdministrator())
+            {
+                string ignoreMsg;
+                ApplyIfeoBlock(rule.ProcessName, false, out ignoreMsg);
+            }
+            return true;
+        }
+
+        // ================= ③ 规则库活水化：导入 / 导出 / 社区规则在线更新 =================
+
+        public bool ExportRulesToFile(string filePath, out string message)
+        {
+            try
+            {
+                CommunityRulePackDto pack = new CommunityRulePackDto
+                {
+                    version = DateTime.Now.ToString("yyyy.MM.dd"),
+                    rules = Rules
+                };
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 32 * 1024 * 1024;
+                File.WriteAllText(filePath, ser.Serialize(pack), Encoding.UTF8);
+                message = string.Format("已导出 {0} 条弹窗拦截规则至：{1}", Rules.Count, filePath);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                message = "导出规则失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        public bool ImportRulesFromFile(string filePath, out int added, out int updated, out string message)
+        {
+            added = 0;
+            updated = 0;
+            try
+            {
+                string json = File.ReadAllText(filePath, Encoding.UTF8);
+                return MergeRulesFromJson(json, "导入规则", out added, out updated, out message);
+            }
+            catch (Exception ex)
+            {
+                message = "读取规则文件失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        public bool DownloadAndMergeCommunityRules(string url, out int added, out int updated, out string message)
+        {
+            added = 0;
+            updated = 0;
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                message = "社区规则订阅地址不能为空。";
+                return false;
+            }
+
+            try
+            {
+                // .NET Framework 4.8 默认启用 TLS 1.2 访问 GitHub
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+                using (WebClient wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "CleanGuard-RuleUpdater/2.0");
+                    string json = wc.DownloadString(url.Trim());
+                    return MergeRulesFromJson(json, "社区规则", out added, out updated, out message);
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "拉取社区规则失败（请检查网络连接或代理设置）：" + ex.Message;
+                return false;
+            }
+        }
+
+        private bool MergeRulesFromJson(string json, string defaultGroup, out int added, out int updated, out string message)
+        {
+            added = 0;
+            updated = 0;
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                message = "规则内容为空。";
+                return false;
+            }
+
+            List<PopupRule> incoming = null;
+            JavaScriptSerializer ser = new JavaScriptSerializer();
+            ser.MaxJsonLength = 32 * 1024 * 1024;
+
+            try
+            {
+                string trimmed = json.TrimStart();
+                if (trimmed.StartsWith("["))
+                {
+                    incoming = ser.Deserialize<List<PopupRule>>(trimmed);
+                }
+                else
+                {
+                    CommunityRulePackDto pack = ser.Deserialize<CommunityRulePackDto>(trimmed);
+                    if (pack != null) incoming = pack.rules;
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "规则 JSON 格式无效：" + ex.Message;
+                return false;
+            }
+
+            if (incoming == null || incoming.Count == 0)
+            {
+                message = "未解析到任何有效弹窗规则。";
+                return false;
+            }
+
+            foreach (PopupRule inc in incoming)
+            {
+                if (inc == null) continue;
+                if (string.IsNullOrWhiteSpace(inc.ProcessName) &&
+                    string.IsNullOrWhiteSpace(inc.ClassName) &&
+                    string.IsNullOrWhiteSpace(inc.TitleKeyword))
+                    continue;
+
+                // 安全兜底：在线规则不允许自动带上高危 IFEO 模式
+                if (defaultGroup == "社区规则" && inc.Action == PopupBlockAction.IfeoBlock)
+                    inc.Action = PopupBlockAction.CloseWindow;
+
+                PopupRule existing = Rules.FirstOrDefault(r =>
+                    string.Equals(r.ProcessName ?? "", inc.ProcessName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.ClassName ?? "", inc.ClassName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase));
+
+                if (existing == null)
+                {
+                    if (string.IsNullOrWhiteSpace(inc.Id)) inc.Id = Guid.NewGuid().ToString("N");
+                    if (string.IsNullOrWhiteSpace(inc.GroupName)) inc.GroupName = defaultGroup;
+                    if (string.IsNullOrWhiteSpace(inc.Name)) inc.Name = (inc.ProcessName ?? "弹窗") + "拦截规则";
+                    inc.BlockCount = 0;
+                    Rules.Add(inc);
+                    added++;
+                }
+                else if (existing.IsBuiltIn && !string.IsNullOrWhiteSpace(inc.Name) && existing.Name != inc.Name)
+                {
+                    existing.Name = inc.Name;
+                    if (inc.MaxWidth > 0) existing.MaxWidth = inc.MaxWidth;
+                    if (inc.MaxHeight > 0) existing.MaxHeight = inc.MaxHeight;
+                    updated++;
+                }
+            }
+
+            if (added > 0 || updated > 0)
+                SaveRulesNow();
+
+            message = string.Format("规则合并完成：新增 {0} 条，更新 {1} 条（当前共 {2} 条规则）", added, updated, Rules.Count);
+            return true;
         }
 
         private bool LooksLikePopupCandidate(IntPtr hWnd, long style, InspectedWindowInfo info)
         {
             if (NativeMethods.IsZoomed(hWnd)) return false;
 
-            // 弹窗典型尺寸范围：宽度 <= 780 且高度 <= 620
             if (info.Width > 780 || info.Height > 620)
                 return false;
 
@@ -300,11 +848,9 @@ namespace CleanGuard.Modules.PopupBlocker
             bool isToolWin = (exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0;
             bool isPopupStyle = (style & NativeMethods.WS_POPUP) != 0;
 
-            // 右下角与右上角小窗口是最典型的广告通知位
             if (info.Region == PopupScreenRegion.RightBottom || info.Region == PopupScreenRegion.RightTop)
                 return true;
 
-            // 置顶小浮窗或无边框 Popup 工具窗
             if ((isTopmost || isToolWin) && isPopupStyle && info.Width <= 650 && info.Height <= 520)
                 return true;
 
@@ -333,14 +879,11 @@ namespace CleanGuard.Modules.PopupBlocker
 
             WindowRecords.Insert(0, rec);
             TrimRecordsList();
-            SaveRecords();
+            ScheduleDebouncedSave(false, true, false);
 
             if (OnWindowRecorded != null) OnWindowRecorded(rec);
         }
 
-        /// <summary>
-        /// 按 Z-Order 从顶向下精确查找鼠标坐标下方的目标顶层窗口（跳过准星遮罩自身与主窗口，彻底避免自命中问题）
-        /// </summary>
         public InspectedWindowInfo FindWindowAtScreenPoint(NativeMethods.POINT pt, IntPtr ignoreOverlayHwnd, IntPtr ignoreMainHwnd)
         {
             InspectedWindowInfo found = null;
@@ -371,8 +914,8 @@ namespace CleanGuard.Modules.PopupBlocker
                 {
                     uint pid;
                     NativeMethods.GetWindowThreadProcessId(hWnd, out pid);
-                    string exePath = NativeMethods.GetProcessPathByPid(pid);
-                    string procName = !string.IsNullOrEmpty(exePath) ? Path.GetFileName(exePath) : ("PID:" + pid);
+                    PidCacheEntry pInfo = GetCachedProcessInfo(pid);
+                    string procName = !string.IsNullOrEmpty(pInfo.ProcessName) ? pInfo.ProcessName : ("PID:" + pid);
 
                     bool isProtected = (pid == _selfPid) ||
                                        ProtectedProcesses.Contains(procName) ||
@@ -383,7 +926,7 @@ namespace CleanGuard.Modules.PopupBlocker
                         Hwnd = hWnd,
                         ProcessId = pid,
                         ProcessName = procName,
-                        ExecutablePath = exePath,
+                        ExecutablePath = pInfo.ExecutablePath,
                         Title = NativeMethods.GetWindowTitle(hWnd),
                         ClassName = cls,
                         Left = r.Left,
@@ -391,9 +934,10 @@ namespace CleanGuard.Modules.PopupBlocker
                         Width = r.Width,
                         Height = r.Height,
                         Region = ClassifyWindowRegion(r),
-                        IsProtected = isProtected
+                        IsProtected = isProtected,
+                        IsElevated = pInfo.IsElevated
                     };
-                    return false; // 已命中 Z 序最顶层的可见窗口，停止枚举
+                    return false;
                 }
                 return true;
             }, IntPtr.Zero);
@@ -477,14 +1021,19 @@ namespace CleanGuard.Modules.PopupBlocker
             {
                 Rules.Insert(0, rule);
             }
-            SaveRules();
+            SaveRulesNow();
         }
 
         public void DeleteRule(PopupRule rule)
         {
             if (rule == null) return;
+            if (rule.Action == PopupBlockAction.IfeoBlock && PrivilegeHelper.IsAdministrator())
+            {
+                string ignore;
+                ApplyIfeoBlock(rule.ProcessName, false, out ignore);
+            }
             Rules.Remove(rule);
-            SaveRules();
+            SaveRulesNow();
         }
 
         public int CleanInvalidCustomRules()
@@ -494,7 +1043,7 @@ namespace CleanGuard.Modules.PopupBlocker
                 !string.IsNullOrWhiteSpace(r.ExecutablePath) &&
                 r.ExecutablePath.Length > 3 &&
                 !File.Exists(r.ExecutablePath));
-            if (removed > 0) SaveRules();
+            if (removed > 0) SaveRulesNow();
             return removed;
         }
 
@@ -506,7 +1055,7 @@ namespace CleanGuard.Modules.PopupBlocker
             }
             WindowRecords.Clear();
             _recordedWindowHandles.Clear();
-            SaveRecords();
+            SaveRecordsNow();
         }
 
         public void DeleteWindowRecord(PopupWindowRecord rec)
@@ -514,7 +1063,7 @@ namespace CleanGuard.Modules.PopupBlocker
             if (rec == null) return;
             TryDeleteSnapshotFile(rec.SnapshotPath);
             WindowRecords.Remove(rec);
-            SaveRecords();
+            SaveRecordsNow();
         }
 
         private void CleanupOldRecords()
@@ -530,7 +1079,7 @@ namespace CleanGuard.Modules.PopupBlocker
                 TryDeleteSnapshotFile(r.SnapshotPath);
                 WindowRecords.Remove(r);
             }
-            if (expired.Count > 0) SaveRecords();
+            if (expired.Count > 0) SaveRecordsNow();
         }
 
         private void TrimRecordsList()
@@ -546,7 +1095,6 @@ namespace CleanGuard.Modules.PopupBlocker
         private void TryDeleteSnapshotFile(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
-            // 若某个自定义规则正引用该快照则保留
             if (Rules.Any(r => string.Equals(r.SnapshotPath, path, StringComparison.OrdinalIgnoreCase)))
                 return;
             try
@@ -567,7 +1115,7 @@ namespace CleanGuard.Modules.PopupBlocker
             if (Rules == null || Rules.Count == 0)
             {
                 Rules = BuildDefaultHuorongStyleRules();
-                SaveRules();
+                SaveRulesNow();
             }
 
             WindowRecords = AppConfig.LoadJson<List<PopupWindowRecord>>(_recordsPath) ?? new List<PopupWindowRecord>();
@@ -575,21 +1123,70 @@ namespace CleanGuard.Modules.PopupBlocker
             TotalBlockedCount = stats != null ? stats.TotalBlockedCount : Rules.Sum(r => r.BlockCount);
         }
 
+        private void ScheduleDebouncedSave(bool rules, bool records, bool stats)
+        {
+            if (rules) _rulesDirty = true;
+            if (records) _recordsDirty = true;
+            if (stats) _statsDirty = true;
+
+            if (_saveDebounceTimer != null)
+            {
+                _saveDebounceTimer.Stop();
+                _saveDebounceTimer.Start();
+            }
+            else
+            {
+                FlushPendingSaves();
+            }
+        }
+
+        public void FlushPendingSaves()
+        {
+            if (_rulesDirty)
+            {
+                _rulesDirty = false;
+                AppConfig.SaveJson(_rulesPath, Rules);
+            }
+            if (_recordsDirty)
+            {
+                _recordsDirty = false;
+                AppConfig.SaveJson(_recordsPath, WindowRecords);
+            }
+            if (_statsDirty)
+            {
+                _statsDirty = false;
+                AppConfig.SaveJson(_statsPath, new PopupStatsDto { TotalBlockedCount = TotalBlockedCount });
+            }
+        }
+
         public void SaveRules()
         {
+            SaveRulesNow();
+        }
+
+        private void SaveRulesNow()
+        {
+            _rulesDirty = false;
             AppConfig.SaveJson(_rulesPath, Rules);
         }
 
         public void SaveRecords()
         {
+            SaveRecordsNow();
+        }
+
+        private void SaveRecordsNow()
+        {
+            _recordsDirty = false;
             AppConfig.SaveJson(_recordsPath, WindowRecords);
         }
 
         public void SaveAll()
         {
-            SaveRules();
-            SaveRecords();
-            AppConfig.SaveJson(_statsPath, new PopupStatsDto { TotalBlockedCount = TotalBlockedCount });
+            _rulesDirty = true;
+            _recordsDirty = true;
+            _statsDirty = true;
+            FlushPendingSaves();
         }
 
         private static List<PopupRule> BuildDefaultHuorongStyleRules()
@@ -647,10 +1244,25 @@ namespace CleanGuard.Modules.PopupBlocker
                 _sweepTimer.Stop();
                 _sweepTimer = null;
             }
-            if (_winEventHookShow != IntPtr.Zero)
+            if (_saveDebounceTimer != null)
             {
-                NativeMethods.UnhookWinEvent(_winEventHookShow);
-                _winEventHookShow = IntPtr.Zero;
+                _saveDebounceTimer.Stop();
+                _saveDebounceTimer = null;
+            }
+            FlushPendingSaves();
+
+            UnhookSafe(ref _winEventHookShow);
+            UnhookSafe(ref _winEventHookLocation);
+            UnhookSafe(ref _winEventHookName);
+            UnhookSafe(ref _winEventHookForeground);
+        }
+
+        private static void UnhookSafe(ref IntPtr hook)
+        {
+            if (hook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWinEvent(hook);
+                hook = IntPtr.Zero;
             }
         }
     }

@@ -16,7 +16,8 @@ namespace CleanGuard.Modules.StartupManager
         RegistryRun,
         StartupFolder,
         WindowsService,
-        ScheduledTask
+        ScheduledTask,
+        UwpStartupTask
     }
 
     public enum StartupRecommendation
@@ -44,6 +45,7 @@ namespace CleanGuard.Modules.StartupManager
         public bool IsTargetValid { get; set; }
         public bool IsMicrosoft { get; set; }
         public bool RequiresAdmin { get; set; }
+        public string RuntimeStatusText { get; set; }
         public ImageSource AppIcon { get; set; }
 
         // 内部操作定位字段

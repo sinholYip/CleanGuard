@@ -61,16 +61,31 @@ namespace CleanGuard.Modules.StartupManager
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
                 "启动文件夹 (公共)");
 
+            // 2.5 UWP / 商店应用自启 (AppModel StartupTask)
+            LoadUwpStartupTasks(items);
+
             // 3. Windows 服务项
             LoadServices(items, includeMicrosoftServicesAndTasks);
 
             // 4. 计划任务
             LoadScheduledTasks(items, includeMicrosoftServicesAndTasks);
 
+            // 一次性采集当前活跃进程内存占用，直观展示启动项此刻是否在后台驻留吃内存
+            Dictionary<string, long> runningProcMem = CaptureRunningProcessMemoryMap();
+
             foreach (StartupEntry entry in items)
             {
                 entry.IsIgnored = ignored.Contains(entry.UniqueKey);
                 EvaluateRecommendation(entry);
+                if (!string.IsNullOrWhiteSpace(entry.ExecutablePath))
+                {
+                    string procStem = Path.GetFileNameWithoutExtension(entry.ExecutablePath);
+                    long memBytes;
+                    if (!string.IsNullOrEmpty(procStem) && runningProcMem.TryGetValue(procStem, out memBytes) && memBytes > 0)
+                    {
+                        entry.RuntimeStatusText = string.Format("后台运行中 · {0}", AppConfig.FormatSize(memBytes));
+                    }
+                }
             }
 
             return items
@@ -111,6 +126,10 @@ namespace CleanGuard.Modules.StartupManager
                     case StartupSourceKind.ScheduledTask:
                         ok = SetScheduledTaskEnabled(entry, enable, out message);
                         break;
+
+                    case StartupSourceKind.UwpStartupTask:
+                        ok = SetUwpStartupTaskEnabled(entry, enable, out message);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -123,6 +142,12 @@ namespace CleanGuard.Modules.StartupManager
             {
                 entry.IsEnabled = enable;
                 EvaluateRecommendation(entry);
+
+                // P2 自启防回弹守护同步：禁用注册表自启项时加入守护名单，用户手动重新允许时移出守护名单
+                if (entry.SourceKind == StartupSourceKind.RegistryRun)
+                {
+                    SyncGuardedStartupKey(entry, !enable);
+                }
                 if (recordHistory && prev != enable)
                 {
                     History.Insert(0, new StartupHistoryRecord
@@ -165,6 +190,7 @@ namespace CleanGuard.Modules.StartupManager
                         if (appKey != null) appKey.DeleteValue(entry.EntryInternalName, false);
                     }
                     RemoveFallbackDisabledItem(entry.UniqueKey);
+                    SyncGuardedStartupKey(entry, false);
                     message = "已删除启动项：" + entry.Name;
                     return true;
                 }
@@ -651,6 +677,11 @@ namespace CleanGuard.Modules.StartupManager
             return false;
         }
 
+        public static byte[] BuildStartupApprovedBytesPublic(bool enable)
+        {
+            return BuildStartupApprovedBytes(enable);
+        }
+
         private static byte[] BuildStartupApprovedBytes(bool enable)
         {
             byte[] bytes = new byte[12];
@@ -777,6 +808,145 @@ namespace CleanGuard.Modules.StartupManager
             saved.Remove(found);
             AppConfig.SaveJson(_disabledRegStorePath, saved);
             return true;
+        }
+
+        private void LoadUwpStartupTasks(List<StartupEntry> list)
+        {
+            string basePath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
+            try
+            {
+                using (RegistryKey root = Registry.CurrentUser.OpenSubKey(basePath, false))
+                {
+                    if (root == null) return;
+                    foreach (string pkgFamily in root.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using (RegistryKey pkgKey = root.OpenSubKey(pkgFamily, false))
+                            {
+                                if (pkgKey == null) continue;
+                                foreach (string sub in pkgKey.GetSubKeyNames())
+                                {
+                                    using (RegistryKey taskKey = pkgKey.OpenSubKey(sub, false))
+                                    {
+                                        if (taskKey == null) continue;
+                                        object stateObj = taskKey.GetValue("State");
+                                        if (stateObj == null) continue;
+
+                                        int stateVal = Convert.ToInt32(stateObj);
+                                        // 2 = 已启用, 1 = 用户禁用, 0 = 默认禁用
+                                        bool enabled = (stateVal == 2);
+                                        string friendlyName = pkgFamily;
+                                        int under = pkgFamily.IndexOf('_');
+                                        if (under > 0) friendlyName = pkgFamily.Substring(0, under);
+
+                                        string fullSub = basePath + @"\" + pkgFamily + @"\" + sub;
+                                        bool isMs = friendlyName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase);
+
+                                        StartupEntry entry = new StartupEntry
+                                        {
+                                            UniqueKey = "UWP\\" + pkgFamily + "\\" + sub,
+                                            Name = friendlyName + " (商店应用)",
+                                            Description = "UWP / MSIX 应用自启任务 (" + sub + ")",
+                                            Publisher = isMs ? "Microsoft Corporation" : "Microsoft Store App",
+                                            RawCommand = pkgFamily + " / " + sub,
+                                            ExecutablePath = "",
+                                            LocationLabel = "商店应用自启 (UWP)",
+                                            Category = StartupTabCategory.Startup,
+                                            SourceKind = StartupSourceKind.UwpStartupTask,
+                                            IsEnabled = enabled,
+                                            IsTargetValid = true,
+                                            IsMicrosoft = isMs,
+                                            RequiresAdmin = false,
+                                            RegSubKeyPath = fullSub,
+                                            EntryInternalName = sub,
+                                            AppIcon = IconHelper.GetFileIcon("")
+                                        };
+                                        list.Add(entry);
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static bool SetUwpStartupTaskEnabled(StartupEntry entry, bool enable, out string message)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(entry.RegSubKeyPath, true))
+                {
+                    if (key != null)
+                    {
+                        key.SetValue("State", enable ? 2 : 1, RegistryValueKind.DWord);
+                        message = (enable ? "已允许商店应用自启：" : "已禁止商店应用自启：") + entry.Name;
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "修改 UWP 自启状态失败：" + ex.Message;
+                return false;
+            }
+            message = "无法打开 UWP 自启注册表项";
+            return false;
+        }
+
+        private static Dictionary<string, long> CaptureRunningProcessMemoryMap()
+        {
+            Dictionary<string, long> map = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (Process p in Process.GetProcesses())
+                {
+                    try
+                    {
+                        string name = p.ProcessName;
+                        if (string.IsNullOrEmpty(name)) continue;
+                        long ws = p.WorkingSet64;
+                        long existing;
+                        if (map.TryGetValue(name, out existing))
+                            map[name] = existing + ws;
+                        else
+                            map[name] = ws;
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        private static void SyncGuardedStartupKey(StartupEntry entry, bool addGuard)
+        {
+            if (entry == null || string.IsNullOrWhiteSpace(entry.EntryInternalName)) return;
+            string hiveTag = entry.IsLocalMachineHive ? "HKLM" : "HKCU";
+            string prefix = string.Format("{0}|{1}|{2}|{3}|",
+                hiveTag, entry.RegSubKeyPath ?? "", entry.RegApprovedSubKeyPath ?? "", entry.EntryInternalName);
+
+            List<string> list = AppConfig.Current.GuardedDisabledStartupKeys;
+            if (list == null)
+            {
+                list = new List<string>();
+                AppConfig.Current.GuardedDisabledStartupKeys = list;
+            }
+
+            list.RemoveAll(x => x != null && x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            if (addGuard)
+            {
+                string safeName = (entry.Name ?? entry.EntryInternalName).Replace("|", " ");
+                list.Add(prefix + safeName);
+            }
+            AppConfig.SaveSettings();
         }
 
         private void RemoveFallbackDisabledItem(string uniqueKey)

@@ -1,280 +1,907 @@
 <Window x:Class="CleanGuard.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="清绒工具箱 - 轻量系统清理与弹窗防护套件"
-        Width="1080"
-        Height="700"
+        Width="1120"
+        Height="720"
         MinWidth="960"
-        MinHeight="630"
+        MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        Background="#F6F7FB"
+        Background="#F5F5F6"
         FontFamily="Microsoft YaHei UI"
-        Closing="MainWindow_Closing">
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        Closing="MainWindow_Closing"
+        StateChanged="MainWindow_StateChanged"
+        PreviewKeyDown="MainWindow_PreviewKeyDown">
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="220"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="48"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="-1"
+                            CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
 
-        <!-- ======================= 左侧深色品牌导航栏 ======================= -->
-        <Border Grid.Column="0" Background="#1F2329">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="82"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+    <Border x:Name="RootWindowBorder" BorderThickness="0" Background="#F5F5F6">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="222"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-                <!-- 品牌头 -->
-                <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,6,14,0">
-                    <Image x:Name="ImgBrandLogo" Width="38" Height="38" VerticalAlignment="Center"/>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="清绒工具箱" Foreground="#FFFFFF" FontSize="17" FontWeight="Bold"/>
-                        <TextBlock Text="轻量四合一系统守护" Foreground="#98A2B3" FontSize="11" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </StackPanel>
+            <!-- ======================= 左侧极简纯黑导航栏 ======================= -->
+            <Border Grid.Column="0" Background="#0D0D0E">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="76"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                <!-- 五大导航项 -->
-                <StackPanel Grid.Row="1" Margin="0,12,0,0">
-                    <RadioButton x:Name="NavJunk" Style="{StaticResource SidebarNavRadio}" IsChecked="True" Checked="NavRadio_Checked" Tag="0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="🧹" FontSize="15" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="垃圾清理" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </RadioButton>
-
-                    <RadioButton x:Name="NavStartup" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="1">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="🚀" FontSize="15" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="启动项管理" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </RadioButton>
-
-                    <RadioButton x:Name="NavPopup" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="2">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="🛡️" FontSize="15" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="弹窗拦截" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </RadioButton>
-
-                    <RadioButton x:Name="NavNetwork" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="3">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="🌐" FontSize="15" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="断网修复" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </RadioButton>
-
-                    <Border Height="1" Background="#2E343F" Margin="20,14"/>
-
-                    <RadioButton x:Name="NavSettings" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="4">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="⚙️" FontSize="15" Width="26" VerticalAlignment="Center"/>
-                            <TextBlock Text="开机自启与设置" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </RadioButton>
-                </StackPanel>
-
-                <!-- 左下角开机自启与快捷截图拦截常驻卡片 -->
-                <Border Grid.Row="2" Background="#282D36" CornerRadius="10" Margin="14,0,14,16" Padding="12,11">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,8">
-                            <TextBlock Text="开机自动启动" Foreground="#E4E7EC" FontSize="12" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="ChkSidebarAutoStart"
-                                      Style="{StaticResource OrangeToggleSwitch}"
-                                      HorizontalAlignment="Right"
-                                      Click="ChkAutoStart_Click"/>
-                        </DockPanel>
-                        <Button Content="🎯 截图拦截弹窗"
-                                Height="30"
-                                Style="{StaticResource PrimaryOrangeButton}"
-                                FontSize="12"
-                                ToolTip="快捷键 Ctrl + Alt + B，锁定全屏框选任意烦人弹窗"
-                                Click="BtnLaunchPicker_Click"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
-
-        <!-- ======================= 右侧主内容区 ======================= -->
-        <Grid Grid.Column="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="48"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-
-            <!-- 顶部状态与权限提示栏 -->
-            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="0,0,0,1" Padding="24,0">
-                <DockPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtTopStatusBanner"
-                               Text="后台弹窗实时拦截守护中 · 按 Ctrl+Alt+B 可随时启动截图拦截"
-                               Foreground="#667085"
-                               FontSize="12.5"
-                               VerticalAlignment="Center"/>
-
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Border x:Name="BadgeAdminActive"
-                                Background="#ECFDF3"
-                                BorderBrush="#A6F4C5"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="10,3"
-                                Visibility="Collapsed">
-                            <TextBlock Text="✓ 管理员高权限模式" Foreground="#027A48" FontSize="11.5" FontWeight="SemiBold"/>
+                    <!-- 品牌区（矢量黑白盾徽，任意 DPI 锐利清晰） -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,8,14,0">
+                        <Border Width="34" Height="34" Background="#FFFFFF" CornerRadius="9" VerticalAlignment="Center">
+                            <Grid>
+                                <Path Data="M 12,2.5 L 20,5.5 L 20,12 C 20,16.8 16.5,20.3 12,21.8 C 7.5,20.3 4,16.8 4,12 L 4,5.5 Z"
+                                      Width="19" Height="20" Stretch="Uniform"
+                                      Stroke="#0A0A0B" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path Data="M 8.5,12.2 L 11,14.6 L 15.8,9.4"
+                                      Width="10" Height="9" Stretch="Uniform"
+                                      Stroke="#0A0A0B" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
-
-                        <Button x:Name="BtnElevateAdmin"
-                                Content="🛡️ 提权至管理员模式"
-                                Height="27"
-                                Padding="11,0"
-                                Style="{StaticResource OutlineSecondaryButton}"
-                                FontSize="11.5"
-                                ToolTip="管理系统服务、计划任务、HOSTS 修复与免UAC计划任务自启建议在管理员权限下执行"
-                                Click="BtnElevateAdmin_Click"/>
-
-                        <Button Content="最小化到托盘"
-                                Margin="10,0,0,0"
-                                Style="{StaticResource GhostLinkButton}"
-                                Click="BtnHideToTray_Click"/>
+                        <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="清绒工具箱" Foreground="#FFFFFF" FontSize="15.5" FontWeight="Bold"/>
+                            <TextBlock Text="极简四合一系统守护" Foreground="#71717A" FontSize="10.5" Margin="0,2,0,0"/>
+                        </StackPanel>
                     </StackPanel>
-                </DockPanel>
+
+                    <!-- 五大导航项（纯矢量线性图标） -->
+                    <StackPanel Grid.Row="1" Margin="0,8,0,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <TextBlock Text="核心功能" Foreground="#52525B" FontSize="10.5" FontWeight="SemiBold" Margin="24,0,0,6"/>
+
+                        <RadioButton x:Name="NavJunk" Style="{StaticResource SidebarNavRadio}" IsChecked="True" Checked="NavRadio_Checked" Tag="0">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 3,6 H 19 M 8,6 V 4 H 14 V 6 M 6,6 L 7,19 H 15 L 16,6 M 9.5,10 V 15.5 M 12.5,10 V 15.5"
+                                      Width="15" Height="15" Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="垃圾清理" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavStartup" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="1">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 13,2 L 4,13 H 11 L 10,21 L 19,10 H 12 Z"
+                                      Width="15" Height="15" Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="启动项管理" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavPopup" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="2">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 12,2.5 L 19.5,5.5 V 11.5 C 19.5,16.2 16.2,19.8 12,21.2 C 7.8,19.8 4.5,16.2 4.5,11.5 V 5.5 Z M 9,12 L 11.2,14.2 L 15.5,9.5"
+                                      Width="15" Height="15" Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="弹窗拦截" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavNetwork" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="3">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 12,2.5 A 9.5,9.5 0 1 0 12,21.5 A 9.5,9.5 0 1 0 12,2.5 Z M 2.8,12 H 21.2 M 12,2.5 C 14.8,5.4 16,8.5 16,12 C 16,15.5 14.8,18.6 12,21.5 C 9.2,18.6 8,15.5 8,12 C 8,8.5 9.2,5.4 12,2.5 Z"
+                                      Width="15" Height="15" Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="断网修复" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <Border Height="1" Background="#1F1F23" Margin="18,14"/>
+                        <TextBlock Text="系统" Foreground="#52525B" FontSize="10.5" FontWeight="SemiBold" Margin="24,0,0,6"/>
+
+                        <RadioButton x:Name="NavSettings" Style="{StaticResource SidebarNavRadio}" Checked="NavRadio_Checked" Tag="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 4,7 H 10 M 14,7 H 20 M 10,5 V 9 M 4,17 H 14 M 18,17 H 20 M 14,15 V 19 M 4,12 H 7 M 11,12 H 20 M 7,10 V 14"
+                                      Width="15" Height="15" Stretch="Uniform"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="开机自启与设置" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+
+                    <!-- 左下角常驻操作卡片 -->
+                    <Border Grid.Row="2" Background="#161618" BorderBrush="#242428" BorderThickness="1" CornerRadius="10" Margin="14,0,14,16" Padding="13,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,11">
+                                <TextBlock Text="开机自动启动" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkSidebarAutoStart"
+                                          Style="{StaticResource MonoToggleSwitchDark}"
+                                          HorizontalAlignment="Right"
+                                          Click="ChkAutoStart_Click"/>
+                            </DockPanel>
+                            <Button Height="33"
+                                    Style="{StaticResource InverseMonoButton}"
+                                    ToolTip="快捷键 Ctrl + Alt + B，冻结全屏画面框选拦截任意弹窗"
+                                    Click="BtnLaunchPicker_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 12,3 V 6 M 12,18 V 21 M 3,12 H 6 M 18,12 H 21 M 12,7 A 5,5 0 1 0 12,17 A 5,5 0 1 0 12,7 Z"
+                                          Width="14" Height="14" Stretch="Uniform"
+                                          Stroke="#0A0A0B" StrokeThickness="1.7" StrokeStartLineCap="Round"
+                                          Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="截图拦截弹窗" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Border>
 
-            <!-- ======================= 页面 0：垃圾清理 ======================= -->
-            <Grid x:Name="PageJunk" Grid.Row="1" Margin="24,18,24,20" Visibility="Visible">
+            <!-- ======================= 右侧主内容区 ======================= -->
+            <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="48"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <!-- 头部卡片 -->
-                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="22,16">
+                <!-- 顶部一体化极简状态与窗口控制栏 -->
+                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="0,0,0,1" Padding="22,0,10,0">
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                        <DockPanel Grid.Row="0">
-                            <StackPanel DockPanel.Dock="Left" MaxWidth="520">
-                                <TextBlock x:Name="TxtJunkHeadline"
-                                           Text="清理各种系统与软件垃圾"
-                                           FontSize="19"
+                        <!-- 实时状态指示（可拖拽标题栏区域） -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Ellipse x:Name="DotGuardStatus" Width="7" Height="7" Fill="#0A0A0B" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                            <TextBlock x:Name="TxtTopStatusBanner"
+                                       Text="后台弹窗实时拦截守护中 · 按 Ctrl+Alt+B 随时启动截图拦截"
+                                       Foreground="#52525B"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+
+                        <!-- 权限徽章 + 托盘按钮 + 极简黑白窗口控制按钮 -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Border x:Name="BadgeAdminActive"
+                                    Background="#F4F4F5"
+                                    BorderBrush="#D4D4D8"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="9,3"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 2,5.5 L 5,8.5 L 10.5,2.5"
+                                          Width="10" Height="9" Stretch="Uniform"
+                                          Stroke="#0A0A0B" StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="管理员模式" Foreground="#09090B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Button x:Name="BtnElevateAdmin"
+                                    Height="26"
+                                    Padding="10,0"
+                                    Style="{StaticResource OutlineSecondaryButton}"
+                                    FontSize="11.5"
+                                    ToolTip="管理系统服务、计划任务、HOSTS 修复与免 UAC 自启建议在管理员权限下执行"
+                                    Click="BtnElevateAdmin_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 12,3 L 19,6 V 11.5 C 19,15.8 16,19 12,20.5 C 8,19 5,15.8 5,11.5 V 6 Z"
+                                          Width="11" Height="12" Stretch="Uniform"
+                                          Stroke="#18181B" StrokeThickness="1.7"
+                                          Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="提权模式" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Content="收起至托盘"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource GhostLinkButton}"
+                                    FontSize="11.5"
+                                    Click="BtnHideToTray_Click"/>
+
+                            <Border Width="1" Height="16" Background="#E4E4E7" Margin="8,0"/>
+
+                            <Button Style="{StaticResource WindowChromeButton}" ToolTip="最小化" Click="BtnWinMinimize_Click">
+                                <Path Data="M 0,0 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Button>
+                            <Button x:Name="BtnWinMaxRestore" Style="{StaticResource WindowChromeButton}" ToolTip="最大化 / 还原" Click="BtnWinMaxRestore_Click">
+                                <Path x:Name="IconWinMaxRestore" Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3"/>
+                            </Button>
+                            <Button Style="{StaticResource WindowChromeCloseButton}" ToolTip="关闭" Click="BtnWinClose_Click">
+                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ======================= 页面 0：垃圾清理 ======================= -->
+                <Grid x:Name="PageJunk" Grid.Row="1" Margin="22,16,22,18" Visibility="Visible">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 头部卡片（Grid 双栏，杜绝任何重叠） -->
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="20,16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Margin="0,0,18,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtJunkHeadline"
+                                               Text="清理系统与常用软件垃圾"
+                                               FontSize="18"
+                                               FontWeight="Bold"
+                                               Foreground="#09090B"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="TxtJunkSubtitle"
+                                               Text="勾选扫描范围并检测缓存、日志与无效注册表（注册表清理自动备份）"
+                                               FontSize="12"
+                                               Foreground="#52525B"
+                                               Margin="0,5,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnJunkBackupRestore"
+                                            Content="备份还原"
+                                            Style="{StaticResource OutlineSecondaryButton}"
+                                            Margin="0,0,8,0"
+                                            ToolTip="查看并一键还原注册表清理、HOSTS 与 DNS 历史备份"
+                                            Click="BtnOpenBackupRestore_Click"/>
+                                    <Button x:Name="BtnJunkIgnoreArea"
+                                            Content="忽略区 (0)"
+                                            Style="{StaticResource OutlineSecondaryButton}"
+                                            Margin="0,0,8,0"
+                                            Click="BtnJunkIgnoreArea_Click"/>
+                                    <Button x:Name="BtnJunkDefaultCheck"
+                                            Content="默认勾选"
+                                            Style="{StaticResource OutlineSecondaryButton}"
+                                            Margin="0,0,8,0"
+                                            Click="BtnJunkDefaultCheck_Click"/>
+                                    <Button x:Name="BtnJunkScan"
+                                            Content="开始扫描"
+                                            Style="{StaticResource OutlineSecondaryButton}"
+                                            MinWidth="88"
+                                            Height="34"
+                                            Margin="0,0,8,0"
+                                            Click="BtnJunkScan_Click"/>
+                                    <Button x:Name="BtnJunkClean"
+                                            Content="一键清理"
+                                            Style="{StaticResource PrimaryMonoButton}"
+                                            MinWidth="96"
+                                            IsEnabled="False"
+                                            Click="BtnJunkClean_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ProgressBar x:Name="PbJunkProgress"
+                                         Grid.Row="1"
+                                         Style="{StaticResource MonoProgressBar}"
+                                         Margin="0,12,0,0"
+                                         Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- 五大分类开关 Chip 工具栏 -->
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="9" Padding="14,9" Margin="0,10,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="扫描范围" Foreground="#71717A" FontWeight="SemiBold" FontSize="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkCatSys" Content="系统垃圾" IsChecked="True" Style="{StaticResource FilterChipCheckBox}"/>
+                                <CheckBox x:Name="ChkCatSoft" Content="软件缓存" IsChecked="True" Style="{StaticResource FilterChipCheckBox}"/>
+                                <CheckBox x:Name="ChkCatDev" Content="开发缓存" IsChecked="True" Style="{StaticResource FilterChipCheckBox}"/>
+                                <CheckBox x:Name="ChkCatReg" Content="注册表垃圾" IsChecked="True" Style="{StaticResource FilterChipCheckBox}"/>
+                                <CheckBox x:Name="ChkCatLnk" Content="无效快捷方式" IsChecked="True" Style="{StaticResource FilterChipCheckBox}"/>
+                                <CheckBox x:Name="ChkCatTrace" Content="使用痕迹" IsChecked="True" Style="{StaticResource FilterChipCheckBox}" Margin="0"/>
+                            </WrapPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                <Button Content="全选建议项" Style="{StaticResource GhostLinkButton}" Click="BtnJunkDefaultCheck_Click"/>
+                                <Button Content="全不选" Style="{StaticResource GhostLinkButton}" Margin="4,0,0,0" Click="BtnJunkUncheckAll_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 主从分栏结果区 -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.45*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左：扫描分类结果 -->
+                        <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="6">
+                            <Grid>
+                                <ListBox x:Name="LbJunkGroups"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         ItemContainerStyle="{StaticResource MonoSelectableListItem}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         SelectionChanged="LbJunkGroups_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="14,10,10,10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="26"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Center"/>
+
+                                                    <StackPanel Grid.Column="1" Margin="4,0,10,0" VerticalAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,7,0">
+                                                                <TextBlock Text="{Binding CategoryName}" Foreground="#3F3F46" FontSize="10.5" FontWeight="Medium"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="#71717A" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SummaryCountOrSize}" FontWeight="Bold" FontSize="12.5" Foreground="#09090B" HorizontalAlignment="Right"/>
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                                            <Border x:Name="AdvicePill" Background="#FAFAFA" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="4" Padding="5,1" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                                <TextBlock x:Name="AdviceTxt" Text="{Binding AdviceBadgeText}" FontSize="10.5" Foreground="#71717A"/>
+                                                            </Border>
+                                                            <Button Content="忽略"
+                                                                    Style="{StaticResource GhostLinkButton}"
+                                                                    Padding="6,1"
+                                                                    FontSize="11.5"
+                                                                    Tag="{Binding}"
+                                                                    Click="BtnIgnoreJunkGroup_Click"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsCaution}" Value="True">
+                                                    <Setter TargetName="AdvicePill" Property="Background" Value="#18181B"/>
+                                                    <Setter TargetName="AdvicePill" Property="BorderBrush" Value="#18181B"/>
+                                                    <Setter TargetName="AdviceTxt" Property="Foreground" Value="#FFFFFF"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- 空状态矢量插画 -->
+                                <StackPanel x:Name="EmptyJunkHint" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                    <Border Width="52" Height="52" CornerRadius="14" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" HorizontalAlignment="Center">
+                                        <Path Data="M 4,7 H 20 M 9,7 V 4.5 H 15 V 7 M 6.5,7 L 7.5,19.5 H 16.5 L 17.5,7 M 10,11 V 16 M 14,11 V 16"
+                                              Width="22" Height="22" Stretch="Uniform"
+                                              Stroke="#52525B" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="点击「开始扫描」检测系统与软件垃圾" Foreground="#3F3F46" FontSize="13" FontWeight="Medium" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="支持安全清理临时文件、软件缓存、无效快捷方式与注册表残留" Foreground="#8E8E93" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 右：明细预览 -->
+                        <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                    <TextBlock x:Name="TxtJunkDetailTitle" Text="项目文件明细" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="双击定位" FontSize="11" Foreground="#8E8E93" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </DockPanel>
+
+                                <ListBox x:Name="LbJunkDetailFiles"
+                                         Grid.Row="1"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         MouseDoubleClick="LbJunkDetailFiles_MouseDoubleClick">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="4,7">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding FormattedSize}" Foreground="#71717A" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding DisplayPath}" Foreground="#27272A" FontSize="11.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayPath}"/>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <StackPanel x:Name="EmptyJunkDetailHint" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                    <TextBlock Text="选中左侧条目查看详细路径" Foreground="#A1A1AA" FontSize="12" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- ======================= 页面 1：启动项管理 ======================= -->
+                <Grid x:Name="PageStartup" Grid.Row="1" Margin="22,16,22,18" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 头部卡片（Grid 双栏，彻底解决旧版文字与按钮重叠 Bug） -->
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="20,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Margin="0,0,18,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtStartupHeadline"
+                                           Text="管理各类软件的开机自启动"
+                                           FontSize="18"
                                            FontWeight="Bold"
-                                           Foreground="#1F2329"/>
-                                <TextBlock x:Name="TxtJunkSubtitle"
-                                           Text="勾选需要扫描的垃圾分类，安全释放磁盘空间（注册表清理自动备份）"
-                                           FontSize="12.5"
-                                           Foreground="#667085"
+                                           Foreground="#09090B"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtStartupSubtitle"
+                                           Text="无损开启或禁止启动项、后台服务与计划任务，与 Windows 任务管理器双向同步"
+                                           FontSize="12"
+                                           Foreground="#52525B"
+                                           Margin="0,5,0,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnStartupHistory" Content="优化记录 (0)" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnStartupHistory_Click"/>
+                                <Button x:Name="BtnStartupIgnoreArea" Content="忽略区 (0)" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnStartupIgnoreArea_Click"/>
+                                <Button Content="刷新" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" ToolTip="快捷键 F5" Click="BtnStartupRefresh_Click"/>
+                                <Button x:Name="BtnStartupOneClickOpt" Content="一键优化" Style="{StaticResource PrimaryMonoButton}" MinWidth="92" Click="BtnStartupOneClickOpt_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 子分类分段栏 + 筛选与搜索框 -->
+                    <Grid Grid.Row="1" Margin="0,12,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 分段胶囊容器 -->
+                        <Border Grid.Column="0" Background="#ECECEE" CornerRadius="8" Padding="3">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="TabStartupApp" Content="启动项 (0)" Style="{StaticResource SubTabPillRadio}" IsChecked="True" Checked="StartupSubTab_Changed"/>
+                                <RadioButton x:Name="TabStartupSvc" Content="服务项 (0)" Style="{StaticResource SubTabPillRadio}" Checked="StartupSubTab_Changed"/>
+                                <RadioButton x:Name="TabStartupTask" Content="计划任务 (0)" Style="{StaticResource SubTabPillRadio}" Checked="StartupSubTab_Changed"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 右侧过滤开关 + 带图标与清除按钮的搜索框 -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox x:Name="ChkGuardStartupRebound" Content="防回弹守护" ToolTip="实时监听注册表启动键，拦截流氓软件偷偷恢复已禁止的自启项" Margin="0,0,12,0" Click="ChkGuardStartupRebound_Click"/>
+                            <CheckBox x:Name="ChkHideDisabledStartup" Content="隐藏已禁用" Margin="0,0,12,0" Click="StartupFilter_Changed"/>
+                            <CheckBox x:Name="ChkShowMicrosoftStartup" Content="显示微软项" Margin="0,0,12,0" Click="BtnStartupRefresh_Click"/>
+                            <Grid Width="210">
+                                <TextBox x:Name="TbStartupSearch"
+                                         Style="{StaticResource MonoTextBox}"
+                                         Height="31"
+                                         Padding="28,0,26,0"
+                                         Tag="搜索名称、路径或厂商..."
+                                         ToolTip="快捷键 Ctrl+F 聚焦搜索"
+                                         TextChanged="StartupFilter_Changed"/>
+                                <Path Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.2,15.2 L 19.5,19.5"
+                                      Width="13" Height="13" Stretch="Uniform"
+                                      Stroke="#8E8E93" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                                      IsHitTestVisible="False"/>
+                                <Button x:Name="BtnClearStartupSearch"
+                                        Content="✕"
+                                        Width="22" Height="22"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                        Style="{StaticResource GhostLinkButton}"
+                                        Padding="0" FontSize="10.5"
+                                        Visibility="Collapsed"
+                                        Click="BtnClearStartupSearch_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 启动项列表（统一极简单色圆角徽章图标） -->
+                    <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="6">
+                        <Grid>
+                            <ListBox x:Name="LbStartupItems"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="10,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="46"/>
+                                                    <ColumnDefinition Width="2.3*"/>
+                                                    <ColumnDefinition Width="1.25*"/>
+                                                    <ColumnDefinition Width="116"/>
+                                                    <ColumnDefinition Width="206"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- 统一单色圆角图标底托（彻底解决旧版杂乱锯齿彩色小图标问题） -->
+                                                <Border x:Name="IconTile"
+                                                        Grid.Column="0"
+                                                        Width="36" Height="36"
+                                                        Background="#F4F4F5"
+                                                        BorderBrush="#E4E4E7"
+                                                        BorderThickness="1"
+                                                        CornerRadius="9"
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Center">
+                                                    <Image Source="{Binding AppIcon}"
+                                                           Width="20" Height="20"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                                </Border>
+
+                                                <StackPanel x:Name="MainInfoPanel" Grid.Column="1" Margin="4,0,14,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding RawCommand}" FontSize="11" Foreground="#71717A" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RawCommand}"/>
+                                                </StackPanel>
+
+                                                <StackPanel x:Name="MetaInfoPanel" Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding LocationLabel}" FontSize="11.5" Foreground="#3F3F46" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Publisher}" FontSize="11" Foreground="#8E8E93" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding RuntimeStatusText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#18181B" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+
+                                                <!-- 建议标签（高对比黑白层级） -->
+                                                <Border x:Name="RecBadge"
+                                                        Grid.Column="3"
+                                                        Background="#FAFAFA"
+                                                        BorderBrush="#E4E4E7"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="8,3"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock x:Name="RecText" Text="{Binding RecommendationText}" FontSize="11" Foreground="#71717A" FontWeight="Medium"/>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                              Style="{StaticResource MonoToggleSwitch}"
+                                                              Tag="{Binding}"
+                                                              ToolTip="点击切换允许 / 禁止开机自启"
+                                                              Click="BtnToggleStartupItem_Click"/>
+                                                    <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="10,0,0,0" Tag="{Binding}" Click="BtnLocateStartup_Click"/>
+                                                    <Button Content="忽略" Style="{StaticResource GhostLinkButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnIgnoreStartup_Click"/>
+                                                    <Button Content="删除" Style="{StaticResource DangerGhostButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeleteStartup_Click"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <!-- 已禁用项自然降暗，一眼区分开关状态 -->
+                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                <Setter TargetName="IconTile" Property="Opacity" Value="0.5"/>
+                                                <Setter TargetName="MainInfoPanel" Property="Opacity" Value="0.55"/>
+                                                <Setter TargetName="MetaInfoPanel" Property="Opacity" Value="0.55"/>
+                                                <Setter TargetName="RecBadge" Property="Opacity" Value="0.45"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Recommendation}" Value="RecommendDisable">
+                                                <Setter TargetName="RecBadge" Property="Background" Value="#F4F4F5"/>
+                                                <Setter TargetName="RecBadge" Property="BorderBrush" Value="#18181B"/>
+                                                <Setter TargetName="RecText" Property="Foreground" Value="#09090B"/>
+                                                <Setter TargetName="RecText" Property="FontWeight" Value="SemiBold"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Recommendation}" Value="RecommendDelete">
+                                                <Setter TargetName="RecBadge" Property="Background" Value="#0A0A0B"/>
+                                                <Setter TargetName="RecBadge" Property="BorderBrush" Value="#0A0A0B"/>
+                                                <Setter TargetName="RecText" Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter TargetName="RecText" Property="FontWeight" Value="SemiBold"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- 空状态提示（带一键重置筛选） -->
+                            <StackPanel x:Name="EmptyStartupHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                                <Border Width="48" Height="48" CornerRadius="12" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" HorizontalAlignment="Center">
+                                    <Path Data="M 13,2 L 4,13 H 11 L 10,21 L 19,10 H 12 Z"
+                                          Width="20" Height="20" Stretch="Uniform"
+                                          Stroke="#71717A" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock x:Name="TxtEmptyStartupMsg" Text="当前筛选条件下没有匹配的启动项" Foreground="#3F3F46" FontSize="13" FontWeight="Medium" Margin="0,10,0,0" HorizontalAlignment="Center"/>
+                                <Button x:Name="BtnResetStartupFilter" Content="重置筛选条件" Style="{StaticResource OutlineSecondaryButton}" Height="28" Margin="0,10,0,0" HorizontalAlignment="Center" Click="BtnResetStartupFilter_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ======================= 页面 2：弹窗拦截 ======================= -->
+                <Grid x:Name="PagePopup" Grid.Row="1" Margin="22,16,22,18" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 头部卡片 -->
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="20,16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Margin="0,0,18,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="TxtPopupHeadline" Text="已累计拦截 0 次烦人弹窗" FontSize="18" FontWeight="Bold" Foreground="#09090B" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkPopupAutoEnable"
+                                              Content="后台自动拦截"
+                                              Style="{StaticResource MonoToggleSwitch}"
+                                              Margin="16,0,0,0"
+                                              Click="ChkPopupAutoEnable_Click"/>
+                                    <CheckBox x:Name="ChkGameModeSuppress"
+                                              Content="全屏免打扰"
+                                              Style="{StaticResource MonoToggleSwitch}"
+                                              Margin="14,0,0,0"
+                                              ToolTip="全屏游戏或演示时自动静默压制非白名单浮窗并保护前台焦点不被抢走"
+                                              Click="ChkGameModeSuppress_Click"/>
+                                </StackPanel>
+                                <TextBlock Text="遇到漏网弹窗可点击「截图拦截」锁定画面框选，或在「窗口记录」中回溯抓拍快照"
+                                           FontSize="12"
+                                           Foreground="#52525B"
                                            Margin="0,5,0,0"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
 
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnJunkIgnoreArea"
-                                        Content="忽略区 (0)"
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="+ 手动规则"
                                         Style="{StaticResource OutlineSecondaryButton}"
-                                        Margin="0,0,10,0"
-                                        Click="BtnJunkIgnoreArea_Click"/>
-                                <Button x:Name="BtnJunkDefaultCheck"
-                                        Content="恢复默认勾选"
-                                        Style="{StaticResource OutlineSecondaryButton}"
-                                        Margin="0,0,10,0"
-                                        Click="BtnJunkDefaultCheck_Click"/>
-                                <Button x:Name="BtnJunkScan"
-                                        Content="开始扫描"
-                                        Style="{StaticResource OutlineSecondaryButton}"
-                                        Width="96"
-                                        Height="34"
-                                        Margin="0,0,10,0"
-                                        Click="BtnJunkScan_Click"/>
-                                <Button x:Name="BtnJunkClean"
-                                        Content="一键清理"
-                                        Style="{StaticResource PrimaryOrangeButton}"
-                                        Width="108"
-                                        IsEnabled="False"
-                                        Click="BtnJunkClean_Click"/>
+                                        Margin="0,0,8,0"
+                                        Click="BtnAddManualPopupRule_Click"/>
+                                <Button Style="{StaticResource PrimaryMonoButton}" Click="BtnLaunchPicker_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="M 12,3 V 6 M 12,18 V 21 M 3,12 H 6 M 18,12 H 21 M 12,7 A 5,5 0 1 0 12,17 A 5,5 0 1 0 12,7 Z"
+                                              Width="14" Height="14" Stretch="Uniform"
+                                              Stroke="#FFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round"
+                                              Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="截图拦截 (Ctrl+Alt+B)" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-                        </DockPanel>
+                        </Grid>
+                    </Border>
 
-                        <ProgressBar x:Name="PbJunkProgress"
-                                     Grid.Row="1"
-                                     Height="5"
-                                     Margin="0,12,0,0"
-                                     Foreground="#FF9800"
-                                     Background="#F2F4F7"
-                                     BorderThickness="0"
-                                     Visibility="Collapsed"/>
+                    <!-- 子标签 + 过滤栏 -->
+                    <Grid Grid.Row="1" Margin="0,12,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Background="#ECECEE" CornerRadius="8" Padding="3">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="TabPopupRules" Content="拦截规则库 (0)" Style="{StaticResource SubTabPillRadio}" IsChecked="True" Checked="PopupSubTab_Changed"/>
+                                <RadioButton x:Name="TabPopupRecords" Content="窗口记录快照 (0)" Style="{StaticResource SubTabPillRadio}" Checked="PopupSubTab_Changed"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 规则库工具栏 -->
+                        <StackPanel x:Name="ToolbarPopupRules" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox x:Name="ChkHideUntriggeredRules" Content="隐藏未触发" Margin="0,0,8,0" Click="RefreshPopupRulesView"/>
+                            <Button Content="导入" Style="{StaticResource GhostLinkButton}" Margin="0,0,2,0" ToolTip="从本地 JSON 文件导入规则包" Click="BtnImportPopupRules_Click"/>
+                            <Button Content="导出" Style="{StaticResource GhostLinkButton}" Margin="0,0,2,0" ToolTip="导出当前全部规则为 JSON 文件以便迁移备份" Click="BtnExportPopupRules_Click"/>
+                            <Button x:Name="BtnUpdateCommunityRules" Content="在线更新" Style="{StaticResource GhostLinkButton}" Margin="0,0,2,0" ToolTip="从 GitHub 社区规则库一键拉取并合并最新广告弹窗规则" Click="BtnUpdateCommunityRules_Click"/>
+                            <Button Content="清无效" Style="{StaticResource GhostLinkButton}" Margin="0,0,8,0" ToolTip="清理目标程序已卸载的无效自定义规则" Click="BtnCleanInvalidRules_Click"/>
+                            <Grid Width="168">
+                                <TextBox x:Name="TbPopupRuleSearch"
+                                         Style="{StaticResource MonoTextBox}"
+                                         Height="30"
+                                         Padding="28,0,24,0"
+                                         Tag="搜索规则或进程..."
+                                         TextChanged="TbPopupRuleSearch_TextChanged"/>
+                                <Path Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.2,15.2 L 19.5,19.5"
+                                      Width="12.5" Height="12.5" Stretch="Uniform"
+                                      Stroke="#8E8E93" StrokeThickness="1.7" StrokeStartLineCap="Round"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
+                                      IsHitTestVisible="False"/>
+                                <Button x:Name="BtnClearPopupSearch"
+                                        Content="✕"
+                                        Width="20" Height="20"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                        Style="{StaticResource GhostLinkButton}"
+                                        Padding="0" FontSize="10"
+                                        Visibility="Collapsed"
+                                        Click="BtnClearPopupSearch_Click"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- 窗口记录工具栏 -->
+                        <StackPanel x:Name="ToolbarPopupRecords" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed">
+                            <CheckBox x:Name="ChkEnableWindowRecord" Content="自动抓拍小弹窗" IsChecked="True" Margin="0,0,14,0" Click="ChkEnableWindowRecord_Click"/>
+                            <ComboBox x:Name="CbRecordDaysFilter" Style="{StaticResource MonoComboBox}" Width="92" Margin="0,0,8,0" SelectionChanged="PopupRecordFilter_Changed">
+                                <ComboBoxItem Content="全部时间" Tag="0" IsSelected="True"/>
+                                <ComboBoxItem Content="今天" Tag="1"/>
+                                <ComboBoxItem Content="最近 3 天" Tag="3"/>
+                                <ComboBoxItem Content="最近 7 天" Tag="7"/>
+                            </ComboBox>
+                            <ComboBox x:Name="CbRecordPosFilter" Style="{StaticResource MonoComboBox}" Width="96" Margin="0,0,8,0" SelectionChanged="PopupRecordFilter_Changed">
+                                <ComboBoxItem Content="全部位置" Tag="-1" IsSelected="True"/>
+                                <ComboBoxItem Content="右下窗口" Tag="1"/>
+                                <ComboBoxItem Content="右上窗口" Tag="2"/>
+                                <ComboBoxItem Content="中间窗口" Tag="5"/>
+                                <ComboBoxItem Content="左下窗口" Tag="3"/>
+                                <ComboBoxItem Content="左上窗口" Tag="4"/>
+                            </ComboBox>
+                            <Button Content="清空记录" Style="{StaticResource OutlineSecondaryButton}" Height="30" Click="BtnClearPopupRecords_Click"/>
+                        </StackPanel>
                     </Grid>
-                </Border>
 
-                <!-- 五大垃圾分类开关条 -->
-                <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="8" Padding="18,10" Margin="0,10,0,10">
-                    <DockPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="扫描范围：" Foreground="#475467" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                            <CheckBox x:Name="ChkCatSys" Content="系统垃圾" IsChecked="True" Margin="0,0,18,0" VerticalContentAlignment="Center"/>
-                            <CheckBox x:Name="ChkCatSoft" Content="常用软件垃圾" IsChecked="True" Margin="0,0,18,0" VerticalContentAlignment="Center"/>
-                            <CheckBox x:Name="ChkCatReg" Content="注册表垃圾" IsChecked="True" Margin="0,0,18,0" VerticalContentAlignment="Center"/>
-                            <CheckBox x:Name="ChkCatLnk" Content="无效快捷方式" IsChecked="True" Margin="0,0,18,0" VerticalContentAlignment="Center"/>
-                            <CheckBox x:Name="ChkCatTrace" Content="使用痕迹" IsChecked="True" VerticalContentAlignment="Center"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Content="全选建议项" Style="{StaticResource GhostLinkButton}" Click="BtnJunkDefaultCheck_Click"/>
-                            <Button Content="全不选" Style="{StaticResource GhostLinkButton}" Margin="6,0,0,0" Click="BtnJunkUncheckAll_Click"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <!-- 扫描结果主从分栏列表 -->
-                <Grid Grid.Row="2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.45*"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="1*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- 左：扫描分类结果列表 -->
-                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="6">
+                    <!-- 规则库视图 -->
+                    <Border x:Name="ViewPopupRules" Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="6">
                         <Grid>
-                            <ListBox x:Name="LbJunkGroups"
+                            <ListBox x:Name="LbPopupRules"
                                      BorderThickness="0"
                                      Background="Transparent"
-                                     HorizontalContentAlignment="Stretch"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     SelectionChanged="LbJunkGroups_SelectionChanged">
+                                     ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="10,10">
+                                        <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="12,10">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="28"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="2.3*"/>
+                                                    <ColumnDefinition Width="92"/>
+                                                    <ColumnDefinition Width="84"/>
+                                                    <ColumnDefinition Width="78"/>
+                                                    <ColumnDefinition Width="210"/>
                                                 </Grid.ColumnDefinitions>
 
-                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsChecked, Mode=TwoWay}" VerticalAlignment="Center"/>
-
-                                                <StackPanel Grid.Column="1" Margin="4,0,10,0">
+                                                <StackPanel x:Name="RuleInfoPanel" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                                     <StackPanel Orientation="Horizontal">
-                                                        <Border Background="#FFF3E0" CornerRadius="4" Padding="6,1" Margin="0,0,7,0">
-                                                            <TextBlock Text="{Binding CategoryName}" Foreground="#E65100" FontSize="11"/>
+                                                        <Border Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,8,0">
+                                                            <TextBlock Text="{Binding GroupName}" Foreground="#3F3F46" FontSize="10.5" FontWeight="Medium"/>
                                                         </Border>
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#1F2329" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="#667085" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding ConditionSummary}" FontSize="11.5" Foreground="#71717A" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
 
-                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding SummaryCountOrSize}" FontWeight="Bold" FontSize="12.5" Foreground="#1F2329" HorizontalAlignment="Right"/>
-                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
-                                                        <TextBlock Text="{Binding AdviceBadgeText}" FontSize="11" Foreground="#98A2B3" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                        <Button Content="忽略"
-                                                                Style="{StaticResource GhostLinkButton}"
-                                                                Tag="{Binding}"
-                                                                Click="BtnIgnoreJunkGroup_Click"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding RegionText}" FontSize="12" Foreground="#52525B" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding ActionText}" FontSize="12" Foreground="#52525B" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="3" Text="{Binding BlockCountText}" FontSize="12.5" FontWeight="Bold" Foreground="#09090B" VerticalAlignment="Center"/>
+
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                              Style="{StaticResource MonoToggleSwitch}"
+                                                              Click="ChkSinglePopupRule_Click"/>
+                                                    <Button Content="编辑" Style="{StaticResource GhostLinkButton}" Margin="10,0,0,0" Tag="{Binding}" Click="BtnEditPopupRule_Click"/>
+                                                    <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnLocatePopupRule_Click"/>
+                                                    <Button Content="删除" Style="{StaticResource DangerGhostButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeletePopupRule_Click"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                                <Setter TargetName="RuleInfoPanel" Property="Opacity" Value="0.52"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <StackPanel x:Name="EmptyPopupRuleHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock Text="没有匹配的拦截规则" Foreground="#52525B" FontSize="13" FontWeight="Medium" HorizontalAlignment="Center"/>
+                                <TextBlock Text="尝试清空搜索条件，或使用「截图拦截」新增规则" Foreground="#8E8E93" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 窗口记录（带高质感可点击放大缩略图） -->
+                    <Border x:Name="ViewPopupRecords" Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="6" Visibility="Collapsed">
+                        <Grid>
+                            <ListBox x:Name="LbPopupRecords"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="10,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="136"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="216"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- 极简暗框缩略图卡片（支持点击放大预览） -->
+                                                <Border Grid.Column="0"
+                                                        Height="78"
+                                                        Background="#141416"
+                                                        BorderBrush="#D4D4D8"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        ClipToBounds="True"
+                                                        Cursor="Hand"
+                                                        Tag="{Binding}"
+                                                        ToolTip="点击放大查看弹窗截图"
+                                                        MouseLeftButtonUp="RecordThumbnail_Click">
+                                                    <Grid>
+                                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.72">
+                                                            <Path Data="M 3,5 H 21 V 19 H 3 Z M 3,15 L 8,10 L 13,15 L 16,12 L 21,17"
+                                                                  Width="20" Height="18" Stretch="Uniform"
+                                                                  Stroke="#71717A" StrokeThickness="1.5"
+                                                                  HorizontalAlignment="Center"/>
+                                                            <TextBlock Text="无快照" FontSize="10" Foreground="#8E8E93" Margin="0,3,0,0" HorizontalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <Image Source="{Binding SnapshotPreview}"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Grid>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Background="#0A0A0B" CornerRadius="4" Padding="6,1.5" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding RegionText}" Foreground="#FFFFFF" FontSize="10.5" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                                     </StackPanel>
+                                                    <TextBlock Text="{Binding SizeAndClassText}" FontSize="11.5" Foreground="#52525B" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="#8E8E93" Margin="0,3,0,0"/>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Content="加入拦截"
+                                                            Style="{StaticResource OutlineSecondaryButton}"
+                                                            Height="28"
+                                                            Padding="11,0"
+                                                            Tag="{Binding}"
+                                                            Click="BtnBlockFromRecord_Click"/>
+                                                    <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="6,0,0,0" Tag="{Binding}" Click="BtnLocateRecord_Click"/>
+                                                    <Button Content="删除" Style="{StaticResource DangerGhostButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeleteRecord_Click"/>
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
@@ -282,521 +909,425 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
-                            <StackPanel x:Name="EmptyJunkHint" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-                                <TextBlock Text="🧹" FontSize="40" HorizontalAlignment="Center"/>
-                                <TextBlock Text="点击右上角「开始扫描」检测系统与常用软件垃圾" Foreground="#667085" FontSize="13" Margin="0,10,0,0"/>
+                            <StackPanel x:Name="EmptyPopupRecordHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Border Width="52" Height="52" CornerRadius="14" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" HorizontalAlignment="Center">
+                                    <Path Data="M 4,7 H 8 L 10,4.5 H 14 L 16,7 H 20 V 18.5 H 4 Z M 12,9.5 A 3.5,3.5 0 1 0 12,16.5 A 3.5,3.5 0 1 0 12,9.5 Z"
+                                          Width="22" Height="20" Stretch="Uniform"
+                                          Stroke="#52525B" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="暂无捕获记录" Foreground="#3F3F46" FontSize="13" FontWeight="Medium" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                                <TextBlock Text="后台将自动监控并抓拍一闪而过的右下角或置顶小弹窗" Foreground="#8E8E93" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Grid>
                     </Border>
+                </Grid>
 
-                    <!-- 右：选中项的文件路径与明细预览 -->
-                    <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                <!-- ======================= 页面 3：断网修复 ======================= -->
+                <Grid x:Name="PageNetwork" Grid.Row="1" Margin="22,16,22,18" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 头部卡片 -->
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="20,16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Margin="0,0,18,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtNetHeadline" Text="检测并修复断网与网页打不开问题" FontSize="18" FontWeight="Bold" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="TxtNetSubtitle" Text="排查物理网卡、DHCP、残留系统代理、DNS 故障、HOSTS 劫持与 Winsock 协议异常" FontSize="12" Foreground="#52525B" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnNetVerify" Content="验证网络" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnNetVerify_Click"/>
+                                    <Button x:Name="BtnNetCheck" Content="全面检查" Style="{StaticResource OutlineSecondaryButton}" MinWidth="88" Height="34" Margin="0,0,8,0" Click="BtnNetCheck_Click"/>
+                                    <Button x:Name="BtnNetRepair" Content="立即修复" Style="{StaticResource PrimaryMonoButton}" MinWidth="96" IsEnabled="False" Click="BtnNetRepair_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <ProgressBar x:Name="PbNetProgress" Grid.Row="1" Style="{StaticResource MonoProgressBar}" Margin="0,12,0,0" Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- 9 项网络检查列表（纯黑白高对比状态层级） -->
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="6" Margin="0,12,0,12">
+                        <ListBox x:Name="LbNetItems"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#F1F1F3" BorderThickness="0,0,0,1" Padding="14,11">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="18"/>
+                                                <ColumnDefinition Width="166"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="96"/>
+                                                <ColumnDefinition Width="80"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <Ellipse x:Name="NetDot" Grid.Column="0" Width="7" Height="7" Fill="#D4D4D8" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding DetailText}" FontSize="12" Foreground="#52525B" VerticalAlignment="Center" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}"/>
+
+                                            <Border x:Name="NetBadge" Grid.Column="3" Background="#F4F4F5" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="6" Padding="9,3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock x:Name="NetBadgeTxt" Text="{Binding StateBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#71717A"/>
+                                            </Border>
+
+                                            <Button Grid.Column="4"
+                                                    Content="忽略/恢复"
+                                                    Style="{StaticResource GhostLinkButton}"
+                                                    HorizontalAlignment="Right"
+                                                    Tag="{Binding}"
+                                                    Click="BtnToggleNetIgnore_Click"/>
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding State}" Value="Normal">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#FFFFFF"/>
+                                            <Setter TargetName="NetBadge" Property="BorderBrush" Value="#D4D4D8"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#09090B"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Repaired">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#FFFFFF"/>
+                                            <Setter TargetName="NetBadge" Property="BorderBrush" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#09090B"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Anomaly">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="BorderBrush" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FFFFFF"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="ManualRequired">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="BorderBrush" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FFFFFF"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="RepairFailed">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#0A0A0B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#27272A"/>
+                                            <Setter TargetName="NetBadge" Property="BorderBrush" Value="#27272A"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FFFFFF"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Checking">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#52525B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#E4E4E7"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#18181B"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="Repairing">
+                                            <Setter TargetName="NetDot" Property="Fill" Value="#52525B"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="#E4E4E7"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#18181B"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+
+                    <!-- 底部网络急救快捷栏 -->
+                    <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="9" Padding="16,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="快捷急救" FontWeight="SemiBold" FontSize="12" Foreground="#71717A" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                            <WrapPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="清除残留代理" Style="{StaticResource OutlineSecondaryButton}" Height="29" Margin="0,0,8,0" Click="BtnQuickClearProxy_Click"/>
+                                <Button Content="清理 TUN/假DNS" Style="{StaticResource OutlineSecondaryButton}" Height="29" Margin="0,0,8,0" ToolTip="清理 Clash/Mihomo/v2rayN 退出后残留的 Wintun 虚拟网卡与 198.18.* / 127.0.0.1 假 DNS" Click="BtnQuickRepairTun_Click"/>
+                                <Button Content="刷新 DNS 缓存" Style="{StaticResource OutlineSecondaryButton}" Height="29" Margin="0,0,8,0" Click="BtnQuickFlushDns_Click"/>
+                                <Button Content="还原备份" Style="{StaticResource OutlineSecondaryButton}" Height="29" Margin="0,0,8,0" Click="BtnOpenBackupRestore_Click"/>
+                                <Button Content="编辑 HOSTS" Style="{StaticResource OutlineSecondaryButton}" Height="29" Margin="0,0,8,0" Click="BtnQuickOpenHosts_Click"/>
+                                <Button Content="网络连接 (ncpa.cpl)" Style="{StaticResource OutlineSecondaryButton}" Height="29" Click="BtnQuickOpenNcpa_Click"/>
+                            </WrapPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ======================= 页面 4：开机自启与设置 ======================= -->
+                <ScrollViewer x:Name="PageSettings" Grid.Row="1" Margin="22,16,22,18" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="820" HorizontalAlignment="Stretch">
+                        <Border Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="24,20" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="开机自动启动与后台守护" FontSize="16" FontWeight="Bold" Foreground="#09090B"/>
+                                <TextBlock Text="开启开机自启后，登录系统时将以静默模式常驻托盘，自动拦截广告弹窗" FontSize="12" Foreground="#71717A" Margin="0,4,0,18"/>
+
+                                <DockPanel Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="随 Windows 开机自动启动" FontSize="13.5" FontWeight="SemiBold" Foreground="#09090B"/>
+                                        <TextBlock x:Name="TxtAutoStartModeDetail" Text="当前状态：检测中..." FontSize="12" Foreground="#52525B" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkSettingsAutoStart" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkAutoStart_Click"/>
+                                </DockPanel>
+
+                                <Border Height="1" Background="#F1F1F3" Margin="0,2,0,14"/>
+
+                                <DockPanel Margin="0,0,0,14">
+                                    <TextBlock Text="点击关闭按钮 [✕] 时最小化到系统托盘继续守护" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkMinimizeOnClose" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <DockPanel Margin="0,0,0,14">
+                                    <TextBlock Text="成功拦截广告弹窗时在右下角显示托盘气泡提醒" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="ChkBalloonOnBlock" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <DockPanel>
+                                    <TextBlock Text="弹窗「窗口记录」快照自动保留天数" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="CbKeepRecordDays" Style="{StaticResource MonoComboBox}" Width="110" HorizontalAlignment="Right" SelectionChanged="CbKeepRecordDays_SelectionChanged">
+                                        <ComboBoxItem Content="1 天" Tag="1"/>
+                                        <ComboBoxItem Content="3 天" Tag="3"/>
+                                        <ComboBoxItem Content="7 天" Tag="7"/>
+                                        <ComboBoxItem Content="14 天" Tag="14"/>
+                                    </ComboBox>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 主动哨兵与便携规则配置卡片 -->
+                        <Border Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="24,20" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="主动哨兵、规则订阅与绿色便携模式" FontSize="16" FontWeight="Bold" Foreground="#09090B"/>
+                                <TextBlock Text="让托盘守护从被动工具升级为主动哨兵：自动抢救假断网、拦截自启回弹、全屏防抢焦点" FontSize="12" Foreground="#71717A" Margin="0,4,0,16"/>
+
+                                <DockPanel Margin="0,0,0,13">
+                                    <StackPanel>
+                                        <TextBlock Text="假断网自动急救哨兵（代理 / TUN 残留感知）" FontSize="13" FontWeight="SemiBold" Foreground="#09090B"/>
+                                        <TextBlock Text="后台轻量监听失效系统代理端口与 198.18.* / 127.0.0.1 假 DNS 残留" FontSize="11.5" Foreground="#71717A" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkAutoGuardBrokenProxy" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <DockPanel Margin="0,0,0,13">
+                                    <StackPanel>
+                                        <TextBlock Text="检测到代理退出残留时「全自动静默关闭」并 1 秒恢复直连" FontSize="13" Foreground="#27272A"/>
+                                        <TextBlock Text="默认开启：确认代理端口持续失联后自动关闭残留代理并弹出托盘提醒" FontSize="11.5" Foreground="#71717A" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkAutoFixBrokenProxySilent" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <DockPanel Margin="0,0,0,13">
+                                    <StackPanel>
+                                        <TextBlock Text="启动项防回弹守护（RegNotifyChangeKeyValue 零开销监听）" FontSize="13" Foreground="#27272A"/>
+                                        <TextBlock Text="拦截已禁止开机自启的软件在后续打开时偷偷重新写回启动项" FontSize="11.5" Foreground="#71717A" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkSettingsGuardStartupRebound" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <DockPanel Margin="0,0,0,13">
+                                    <StackPanel>
+                                        <TextBlock Text="全屏游戏 / 演示免打扰防抢焦点" FontSize="13" Foreground="#27272A"/>
+                                        <TextBlock Text="全屏运行游戏或演示时自动静默隐藏可疑浮窗，并立即还原前台窗口焦点" FontSize="11.5" Foreground="#71717A" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkSettingsGameModeSuppress" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
+                                </DockPanel>
+
+                                <Border Height="1" Background="#F1F1F3" Margin="0,2,0,14"/>
+
+                                <DockPanel Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="绿色便携模式（同目录 portable.flag）" FontSize="13" FontWeight="SemiBold" Foreground="#09090B"/>
+                                        <TextBlock x:Name="TxtPortableModeDetail" Text="当前存储模式：检测中..." FontSize="11.5" Foreground="#52525B" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkPortableMode" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" Click="ChkPortableMode_Click"/>
+                                </DockPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="社区规则订阅" FontSize="12.5" Foreground="#3F3F46" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBox x:Name="TbCommunityRuleUrl" Grid.Column="1" Style="{StaticResource MonoTextBox}" Height="32" LostFocus="TbCommunityRuleUrl_LostFocus"/>
+                                    <Button Grid.Column="2" Content="立即更新" Style="{StaticResource OutlineSecondaryButton}" Height="32" Margin="8,0,0,0" Click="BtnUpdateCommunityRules_Click"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 快捷键与快捷工具卡片 -->
+                        <Border Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="24,20" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="快捷键与快捷工具" FontSize="16" FontWeight="Bold" Foreground="#09090B" Margin="0,0,0,14"/>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="全局截图拦截任意弹窗" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                        <TextBlock Text="+" Margin="5,0" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Alt" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                        <TextBlock Text="+" Margin="5,0" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="B" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="全局呼出 / 隐藏主窗口" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Ctrl" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                        <TextBlock Text="+" Margin="5,0" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Alt" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                        <TextBlock Text="+" Margin="5,0" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="M" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,18">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="窗口内快速切换模块 / 聚焦搜索" FontSize="13" Foreground="#27272A" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Ctrl + 1~5" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                        <TextBlock Text="/" Margin="7,0" Foreground="#A1A1AA" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource KbdBadge}"><TextBlock Text="Ctrl + F" FontSize="11" FontWeight="SemiBold" Foreground="#18181B"/></Border>
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="在桌面创建快捷方式" Style="{StaticResource PrimaryMonoButton}" Margin="0,0,10,0" Click="BtnCreateDesktopShortcut_Click"/>
+                                    <Button Content="一键备份还原中心" Style="{StaticResource OutlineSecondaryButton}" Height="34" Margin="0,0,10,0" Click="BtnOpenBackupRestore_Click"/>
+                                    <Button Content="打开本地数据与备份目录" Style="{StaticResource OutlineSecondaryButton}" Height="34" Click="BtnOpenBackupFolder_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ======================= 通用弹窗：忽略区 / 优化历史记录 ======================= -->
+                <Border x:Name="ModalDrawerOverlay"
+                        Grid.Row="0"
+                        Grid.RowSpan="2"
+                        Background="#66000000"
+                        Visibility="Collapsed"
+                        MouseLeftButtonDown="ModalDrawerOverlay_BackgroundClick">
+                    <Border Width="590"
+                            MaxHeight="500"
+                            Background="#FFFFFF"
+                            BorderBrush="#D4D4D8"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="22,20"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MouseLeftButtonDown="ModalCard_SwallowClick">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <DockPanel Grid.Row="0" Margin="0,0,0,14">
+                                <TextBlock x:Name="TxtDrawerTitle" Text="忽略区管理" FontSize="16" FontWeight="Bold" Foreground="#09090B" VerticalAlignment="Center"/>
+                                <Button Content="✕" Width="28" Height="26" HorizontalAlignment="Right" Style="{StaticResource GhostLinkButton}" Click="BtnCloseDrawer_Click"/>
+                            </DockPanel>
+
+                            <Border Grid.Row="1" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="8" Background="#FAFAFA" MinHeight="220">
+                                <Grid>
+                                    <ListBox x:Name="LbDrawerItems"
+                                             BorderThickness="0"
+                                             Background="Transparent"
+                                             ItemContainerStyle="{StaticResource MonoFlatListItem}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="#ECECEE" BorderThickness="0,0,0,1" Padding="12,9">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right"
+                                                                Content="{Binding ActionLabel}"
+                                                                Style="{StaticResource OutlineSecondaryButton}"
+                                                                Height="27"
+                                                                Padding="11,0"
+                                                                Tag="{Binding}"
+                                                                Click="BtnDrawerItemAction_Click"/>
+                                                        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11" Foreground="#71717A" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <StackPanel x:Name="EmptyDrawerHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <TextBlock Text="当前列表为空" Foreground="#71717A" FontSize="13" FontWeight="Medium" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                                <Button x:Name="BtnDrawerClearAll" Content="全部恢复/清空" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,10,0" Click="BtnDrawerClearAll_Click"/>
+                                <Button Content="完成" Style="{StaticResource PrimaryMonoButton}" Width="84" Click="BtnCloseDrawer_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Border>
+
+                <!-- ======================= 弹窗快照灯箱大图预览 ======================= -->
+                <Border x:Name="SnapshotLightboxOverlay"
+                        Grid.Row="0"
+                        Grid.RowSpan="2"
+                        Background="#CC0A0A0B"
+                        Visibility="Collapsed"
+                        Cursor="Hand"
+                        MouseLeftButtonDown="SnapshotLightbox_Close">
+                    <Border MaxWidth="760"
+                            MaxHeight="560"
+                            Background="#141416"
+                            BorderBrush="#3F3F46"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Cursor="Arrow"
+                            MouseLeftButtonDown="ModalCard_SwallowClick">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                                <TextBlock x:Name="TxtJunkDetailTitle" Text="项目文件明细预览" FontWeight="Bold" FontSize="13" Foreground="#1F2329"/>
-                                <TextBlock Text="(双击定位目录)" FontSize="11" Foreground="#98A2B3" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                                <TextBlock x:Name="TxtLightboxTitle" Text="弹窗快照预览" Foreground="#FFFFFF" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button Content="✕" Width="28" Height="26" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Foreground="#A1A1AA" Cursor="Hand" FocusVisualStyle="{x:Null}" Click="BtnCloseLightbox_Click"/>
                             </DockPanel>
-                            <ListBox x:Name="LbJunkDetailFiles"
-                                     Grid.Row="1"
-                                     BorderThickness="0"
-                                     Background="Transparent"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     MouseDoubleClick="LbJunkDetailFiles_MouseDoubleClick">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="4,6">
-                                            <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding FormattedSize}" Foreground="#667085" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="{Binding DisplayPath}" Foreground="#344054" FontSize="11.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayPath}"/>
-                                            </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                            <Border Grid.Row="1" Background="#09090B" CornerRadius="8" Padding="6">
+                                <Image x:Name="ImgLightboxPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
                         </Grid>
                     </Border>
-                </Grid>
-            </Grid>
-
-            <!-- ======================= 页面 1：启动项管理 ======================= -->
-            <Grid x:Name="PageStartup" Grid.Row="1" Margin="24,18,24,20" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <!-- 头部卡片 -->
-                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="22,16">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Left">
-                            <TextBlock x:Name="TxtStartupHeadline" Text="管理各类软件的开机自启动" FontSize="19" FontWeight="Bold" Foreground="#1F2329"/>
-                            <TextBlock x:Name="TxtStartupSubtitle" Text="无损开启或禁止启动项、后台服务与计划任务，提升开机速度（与 Windows 任务管理器状态双向同步）" FontSize="12.5" Foreground="#667085" Margin="0,5,0,0"/>
-                        </StackPanel>
-
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button x:Name="BtnStartupHistory" Content="优化记录 (0)" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnStartupHistory_Click"/>
-                            <Button x:Name="BtnStartupIgnoreArea" Content="忽略区 (0)" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnStartupIgnoreArea_Click"/>
-                            <Button Content="刷新" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,8,0" Click="BtnStartupRefresh_Click"/>
-                            <Button x:Name="BtnStartupOneClickOpt" Content="一键优化" Style="{StaticResource PrimaryOrangeButton}" Click="BtnStartupOneClickOpt_Click"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <!-- 子标签与搜索过滤栏 -->
-                <DockPanel Grid.Row="1" Margin="0,12,0,10">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                        <RadioButton x:Name="TabStartupApp" Content="启动项 (0)" Style="{StaticResource SubTabPillRadio}" IsChecked="True" Checked="StartupSubTab_Changed"/>
-                        <RadioButton x:Name="TabStartupSvc" Content="服务项 (0)" Style="{StaticResource SubTabPillRadio}" Checked="StartupSubTab_Changed"/>
-                        <RadioButton x:Name="TabStartupTask" Content="计划任务 (0)" Style="{StaticResource SubTabPillRadio}" Checked="StartupSubTab_Changed"/>
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <CheckBox x:Name="ChkHideDisabledStartup" Content="隐藏已禁用项" Margin="0,0,14,0" VerticalAlignment="Center" Click="StartupFilter_Changed"/>
-                        <CheckBox x:Name="ChkShowMicrosoftStartup" Content="显示微软系统项" Margin="0,0,14,0" VerticalAlignment="Center" Click="BtnStartupRefresh_Click"/>
-                        <TextBox x:Name="TbStartupSearch"
-                                 Width="190"
-                                 Height="29"
-                                 VerticalContentAlignment="Center"
-                                 Padding="8,0"
-                                 BorderBrush="#D0D5DD"
-                                 ToolTip="按名称、路径或厂商过滤"
-                                 TextChanged="StartupFilter_Changed"/>
-                    </StackPanel>
-                </DockPanel>
-
-                <!-- 启动项卡片列表 -->
-                <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="6">
-                    <ListBox x:Name="LbStartupItems"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             HorizontalContentAlignment="Stretch"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="12,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="38"/>
-                                            <ColumnDefinition Width="2.3*"/>
-                                            <ColumnDefinition Width="1.2*"/>
-                                            <ColumnDefinition Width="120"/>
-                                            <ColumnDefinition Width="210"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <Image Grid.Column="0" Source="{Binding AppIcon}" Width="28" Height="28" VerticalAlignment="Center"/>
-
-                                        <StackPanel Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#1F2329" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding RawCommand}" FontSize="11" Foreground="#667085" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding RawCommand}"/>
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
-                                            <TextBlock Text="{Binding LocationLabel}" FontSize="11.5" Foreground="#475467" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Publisher}" FontSize="11" Foreground="#98A2B3" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-
-                                        <Border Grid.Column="3" Background="#F9FAFB" BorderBrush="#EAECF0" BorderThickness="1" CornerRadius="12" Padding="8,3" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding RecommendationText}" FontSize="11.5" Foreground="#475467"/>
-                                        </Border>
-
-                                        <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}"
-                                                      Style="{StaticResource OrangeToggleSwitch}"
-                                                      Tag="{Binding}"
-                                                      ToolTip="点击切换允许/禁止开机自启"
-                                                      Click="BtnToggleStartupItem_Click"/>
-                                            <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="8,0,0,0" Tag="{Binding}" Click="BtnLocateStartup_Click"/>
-                                            <Button Content="忽略" Style="{StaticResource GhostLinkButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnIgnoreStartup_Click"/>
-                                            <Button Content="删除" Style="{StaticResource GhostLinkButton}" Foreground="#F04438" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeleteStartup_Click"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
                 </Border>
             </Grid>
-
-            <!-- ======================= 页面 2：弹窗拦截 ======================= -->
-            <Grid x:Name="PagePopup" Grid.Row="1" Margin="24,18,24,20" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <!-- 头部卡片 -->
-                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="22,16">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Left">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="TxtPopupHeadline" Text="已为您累计拦截 0 次烦人弹窗" FontSize="19" FontWeight="Bold" Foreground="#1F2329" VerticalAlignment="Center"/>
-                                <CheckBox x:Name="ChkPopupAutoEnable"
-                                          Content="开启后台自动拦截"
-                                          Style="{StaticResource OrangeToggleSwitch}"
-                                          Foreground="#475467"
-                                          FontSize="12.5"
-                                          Margin="18,0,0,0"
-                                          Click="ChkPopupAutoEnable_Click"/>
-                            </StackPanel>
-                            <TextBlock Text="无法拦截的顽固弹窗？点击右侧「截图拦截」锁定画面框选它，或在「窗口记录」里揪出一闪而过的弹窗"
-                                       FontSize="12.5"
-                                       Foreground="#667085"
-                                       Margin="0,6,0,0"/>
-                        </StackPanel>
-
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button Content="+ 手动添加规则"
-                                    Style="{StaticResource OutlineSecondaryButton}"
-                                    Margin="0,0,10,0"
-                                    Click="BtnAddManualPopupRule_Click"/>
-                            <Button Content="🎯 截图拦截弹窗 (Ctrl+Alt+B)"
-                                    Style="{StaticResource PrimaryOrangeButton}"
-                                    Click="BtnLaunchPicker_Click"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-
-                <!-- 子标签：规则库 vs 窗口记录(快照捕手) -->
-                <DockPanel Grid.Row="1" Margin="0,12,0,10">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                        <RadioButton x:Name="TabPopupRules" Content="拦截规则库 (0)" Style="{StaticResource SubTabPillRadio}" IsChecked="True" Checked="PopupSubTab_Changed"/>
-                        <RadioButton x:Name="TabPopupRecords" Content="窗口记录 · 一闪而过快照 (0)" Style="{StaticResource SubTabPillRadio}" Checked="PopupSubTab_Changed"/>
-                    </StackPanel>
-
-                    <!-- 规则库过滤工具栏 -->
-                    <StackPanel x:Name="ToolbarPopupRules" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <CheckBox x:Name="ChkHideUntriggeredRules" Content="隐藏未触发规则" Margin="0,0,14,0" VerticalAlignment="Center" Click="RefreshPopupRulesView"/>
-                        <Button Content="清理无效规则" Style="{StaticResource GhostLinkButton}" Margin="0,0,10,0" Click="BtnCleanInvalidRules_Click"/>
-                        <TextBox x:Name="TbPopupRuleSearch" Width="165" Height="28" VerticalContentAlignment="Center" Padding="8,0" BorderBrush="#D0D5DD" TextChanged="TbPopupRuleSearch_TextChanged"/>
-                    </StackPanel>
-
-                    <!-- 窗口记录过滤工具栏 -->
-                    <StackPanel x:Name="ToolbarPopupRecords" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed">
-                        <CheckBox x:Name="ChkEnableWindowRecord" Content="后台自动抓拍小弹窗" IsChecked="True" Margin="0,0,14,0" VerticalAlignment="Center" Click="ChkEnableWindowRecord_Click"/>
-                        <TextBlock Text="时间：" FontSize="12" Foreground="#475467" VerticalAlignment="Center"/>
-                        <ComboBox x:Name="CbRecordDaysFilter" Width="88" Height="28" Margin="0,0,10,0" VerticalContentAlignment="Center" SelectionChanged="PopupRecordFilter_Changed">
-                            <ComboBoxItem Content="全部" Tag="0" IsSelected="True"/>
-                            <ComboBoxItem Content="今天" Tag="1"/>
-                            <ComboBoxItem Content="最近3天" Tag="3"/>
-                            <ComboBoxItem Content="最近7天" Tag="7"/>
-                        </ComboBox>
-                        <TextBlock Text="位置：" FontSize="12" Foreground="#475467" VerticalAlignment="Center"/>
-                        <ComboBox x:Name="CbRecordPosFilter" Width="96" Height="28" Margin="0,0,10,0" VerticalContentAlignment="Center" SelectionChanged="PopupRecordFilter_Changed">
-                            <ComboBoxItem Content="全部位置" Tag="-1" IsSelected="True"/>
-                            <ComboBoxItem Content="右下窗口" Tag="1"/>
-                            <ComboBoxItem Content="右上窗口" Tag="2"/>
-                            <ComboBoxItem Content="中间窗口" Tag="5"/>
-                            <ComboBoxItem Content="左下窗口" Tag="3"/>
-                            <ComboBoxItem Content="左上窗口" Tag="4"/>
-                        </ComboBox>
-                        <Button Content="清空记录" Style="{StaticResource OutlineSecondaryButton}" Height="28" Click="BtnClearPopupRecords_Click"/>
-                    </StackPanel>
-                </DockPanel>
-
-                <!-- 规则库视图 -->
-                <Border x:Name="ViewPopupRules" Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="6">
-                    <ListBox x:Name="LbPopupRules"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             HorizontalContentAlignment="Stretch"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="12,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="2.2*"/>
-                                            <ColumnDefinition Width="95"/>
-                                            <ColumnDefinition Width="90"/>
-                                            <ColumnDefinition Width="85"/>
-                                            <ColumnDefinition Width="210"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Border Background="#FFF3E0" CornerRadius="4" Padding="6,1" Margin="0,0,8,0">
-                                                    <TextBlock Text="{Binding GroupName}" Foreground="#E65100" FontSize="11"/>
-                                                </Border>
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="#1F2329"/>
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding ConditionSummary}" FontSize="11.5" Foreground="#667085" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-
-                                        <TextBlock Grid.Column="1" Text="{Binding RegionText}" FontSize="12" Foreground="#475467" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding ActionText}" FontSize="12" Foreground="#475467" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="3" Text="{Binding BlockCountText}" FontSize="12.5" FontWeight="Bold" Foreground="#F57C00" VerticalAlignment="Center"/>
-
-                                        <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                      Style="{StaticResource OrangeToggleSwitch}"
-                                                      Click="ChkSinglePopupRule_Click"/>
-                                            <Button Content="编辑" Style="{StaticResource GhostLinkButton}" Margin="8,0,0,0" Tag="{Binding}" Click="BtnEditPopupRule_Click"/>
-                                            <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="2,0,0,0" Tag="{Binding}" Click="BtnLocatePopupRule_Click"/>
-                                            <Button Content="删除" Style="{StaticResource GhostLinkButton}" Foreground="#F04438" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeletePopupRule_Click"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Border>
-
-                <!-- 窗口记录（带缩略图快照）视图 -->
-                <Border x:Name="ViewPopupRecords" Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="6" Visibility="Collapsed">
-                    <Grid>
-                        <ListBox x:Name="LbPopupRecords"
-                                 BorderThickness="0"
-                                 Background="Transparent"
-                                 HorizontalContentAlignment="Stretch"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="12,10">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="124"/>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="210"/>
-                                            </Grid.ColumnDefinitions>
-
-                                            <!-- 弹窗抓拍缩略图 -->
-                                            <Border Grid.Column="0" Height="74" Background="#F2F4F7" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
-                                                <Grid>
-                                                    <TextBlock Text="无快照" FontSize="11" Foreground="#98A2B3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    <Image Source="{Binding SnapshotPreview}" Stretch="Uniform"/>
-                                                </Grid>
-                                            </Border>
-
-                                            <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Border Background="#FEF3F2" CornerRadius="4" Padding="6,1" Margin="0,0,8,0">
-                                                        <TextBlock Text="{Binding RegionText}" Foreground="#B42318" FontSize="11"/>
-                                                    </Border>
-                                                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="13" Foreground="#1F2329" TextTrimming="CharacterEllipsis"/>
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding SizeAndClassText}" FontSize="11.5" Foreground="#667085" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding TimeText}" FontSize="11" Foreground="#98A2B3" Margin="0,3,0,0"/>
-                                            </StackPanel>
-
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                <Button Content="加入拦截规则"
-                                                        Style="{StaticResource OutlineSecondaryButton}"
-                                                        Height="28"
-                                                        Padding="10,0"
-                                                        Tag="{Binding}"
-                                                        Click="BtnBlockFromRecord_Click"/>
-                                                <Button Content="定位" Style="{StaticResource GhostLinkButton}" Margin="6,0,0,0" Tag="{Binding}" Click="BtnLocateRecord_Click"/>
-                                                <Button Content="删除" Style="{StaticResource GhostLinkButton}" Foreground="#F04438" Margin="2,0,0,0" Tag="{Binding}" Click="BtnDeleteRecord_Click"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <StackPanel x:Name="EmptyPopupRecordHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
-                            <TextBlock Text="📸" FontSize="38" HorizontalAlignment="Center"/>
-                            <TextBlock Text="暂无捕获记录 · 后台正自动监控右下角/置顶小弹窗并为您抓拍留存" Foreground="#667085" FontSize="13" Margin="0,10,0,0"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <!-- ======================= 页面 3：断网修复 ======================= -->
-            <Grid x:Name="PageNetwork" Grid.Row="1" Margin="24,18,24,20" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <!-- 头部卡片 -->
-                <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="22,16">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <DockPanel Grid.Row="0">
-                            <StackPanel DockPanel.Dock="Left" MaxWidth="540">
-                                <TextBlock x:Name="TxtNetHeadline" Text="检测并修复断网与网页打不开问题" FontSize="19" FontWeight="Bold" Foreground="#1F2329"/>
-                                <TextBlock x:Name="TxtNetSubtitle" Text="全面排查物理网卡、DHCP、残留系统代理、DNS 故障、HOSTS 劫持与 Winsock 协议异常" FontSize="12.5" Foreground="#667085" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnNetVerify" Content="立即验证网络" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,10,0" Click="BtnNetVerify_Click"/>
-                                <Button x:Name="BtnNetCheck" Content="全面检查" Style="{StaticResource OutlineSecondaryButton}" Width="98" Height="34" Margin="0,0,10,0" Click="BtnNetCheck_Click"/>
-                                <Button x:Name="BtnNetRepair" Content="立即修复" Style="{StaticResource PrimaryOrangeButton}" Width="106" IsEnabled="False" Click="BtnNetRepair_Click"/>
-                            </StackPanel>
-                        </DockPanel>
-
-                        <ProgressBar x:Name="PbNetProgress" Grid.Row="1" Height="5" Margin="0,12,0,0" Foreground="#FF9800" Background="#F2F4F7" BorderThickness="0" Visibility="Collapsed"/>
-                    </Grid>
-                </Border>
-
-                <!-- 9 大网络检查列表 -->
-                <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="8" Margin="0,12,0,12">
-                    <ListBox x:Name="LbNetItems"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             HorizontalContentAlignment="Stretch"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="#F2F4F7" BorderThickness="0,0,0,1" Padding="14,11">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="170"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="96"/>
-                                            <ColumnDefinition Width="78"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5" Foreground="#1F2329" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding DetailText}" FontSize="12" Foreground="#475467" VerticalAlignment="Center" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}"/>
-
-                                        <Border Grid.Column="2" Background="#F2F4F7" CornerRadius="11" Padding="10,3" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding StateBadgeText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#344054"/>
-                                        </Border>
-
-                                        <Button Grid.Column="3"
-                                                Content="忽略/恢复"
-                                                Style="{StaticResource GhostLinkButton}"
-                                                HorizontalAlignment="Right"
-                                                Tag="{Binding}"
-                                                Click="BtnToggleNetIgnore_Click"/>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Border>
-
-                <!-- 底部网络急救快捷工具栏 -->
-                <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="8" Padding="16,10">
-                    <DockPanel>
-                        <TextBlock Text="网络急救箱：" FontWeight="SemiBold" FontSize="12.5" Foreground="#344054" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="一键清除系统残留代理" Style="{StaticResource OutlineSecondaryButton}" Height="28" Margin="0,0,10,0" Click="BtnQuickClearProxy_Click"/>
-                            <Button Content="一键刷新 DNS 缓存" Style="{StaticResource OutlineSecondaryButton}" Height="28" Margin="0,0,10,0" Click="BtnQuickFlushDns_Click"/>
-                            <Button Content="查看/编辑 HOSTS 文件" Style="{StaticResource OutlineSecondaryButton}" Height="28" Margin="0,0,10,0" Click="BtnQuickOpenHosts_Click"/>
-                            <Button Content="打开系统网络连接 (ncpa.cpl)" Style="{StaticResource OutlineSecondaryButton}" Height="28" Click="BtnQuickOpenNcpa_Click"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-            </Grid>
-
-            <!-- ======================= 页面 4：开机自启与设置 ======================= -->
-            <ScrollViewer x:Name="PageSettings" Grid.Row="1" Margin="24,18,24,20" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="780" HorizontalAlignment="Left">
-                    <Border Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="24,20" Margin="0,0,0,14">
-                        <StackPanel>
-                            <TextBlock Text="开机自动启动与后台守护" FontSize="16" FontWeight="Bold" Foreground="#1F2329"/>
-                            <TextBlock Text="开启开机自启后，电脑登录时将以静默模式驻留右下角系统托盘，自动为您拦截弹窗广告" FontSize="12.5" Foreground="#667085" Margin="0,4,0,16"/>
-
-                            <DockPanel Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock Text="随 Windows 开机自动启动（静默隐藏到托盘）" FontSize="13.5" FontWeight="SemiBold" Foreground="#1F2329"/>
-                                    <TextBlock x:Name="TxtAutoStartModeDetail" Text="当前状态：检测中..." FontSize="12" Foreground="#F57C00" Margin="0,3,0,0"/>
-                                </StackPanel>
-                                <CheckBox x:Name="ChkSettingsAutoStart" Style="{StaticResource OrangeToggleSwitch}" HorizontalAlignment="Right" Click="ChkAutoStart_Click"/>
-                            </DockPanel>
-
-                            <Border Height="1" Background="#F2F4F7" Margin="0,6,0,14"/>
-
-                            <DockPanel Margin="0,0,0,12">
-                                <TextBlock Text="点击主窗口关闭按钮 [✕] 时最小化到系统托盘继续守护" FontSize="13" Foreground="#344054" VerticalAlignment="Center"/>
-                                <CheckBox x:Name="ChkMinimizeOnClose" Style="{StaticResource OrangeToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
-                            </DockPanel>
-
-                            <DockPanel Margin="0,0,0,12">
-                                <TextBlock Text="成功拦截广告弹窗时在右下角显示托盘气泡提醒" FontSize="13" Foreground="#344054" VerticalAlignment="Center"/>
-                                <CheckBox x:Name="ChkBalloonOnBlock" Style="{StaticResource OrangeToggleSwitch}" HorizontalAlignment="Right" Click="ChkSettingsOption_Click"/>
-                            </DockPanel>
-
-                            <DockPanel>
-                                <TextBlock Text="弹窗「窗口记录」快照自动保留天数" FontSize="13" Foreground="#344054" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="CbKeepRecordDays" Width="110" Height="28" HorizontalAlignment="Right" VerticalContentAlignment="Center" SelectionChanged="CbKeepRecordDays_SelectionChanged">
-                                    <ComboBoxItem Content="1 天" Tag="1"/>
-                                    <ComboBoxItem Content="3 天" Tag="3"/>
-                                    <ComboBoxItem Content="7 天" Tag="7"/>
-                                    <ComboBoxItem Content="14 天" Tag="14"/>
-                                </ComboBox>
-                            </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="#FFFFFF" BorderBrush="#E4E7EC" BorderThickness="1" CornerRadius="10" Padding="24,20" Margin="0,0,0,14">
-                        <StackPanel>
-                            <TextBlock Text="全局快捷键与快捷工具" FontSize="16" FontWeight="Bold" Foreground="#1F2329" Margin="0,0,0,12"/>
-                            <TextBlock x:Name="TxtHotkeyStatus" Text="• 截图拦截任意烦人弹窗：Ctrl + Alt + B    |    • 快速呼出/隐藏主窗口：Ctrl + Alt + M" FontSize="13" Foreground="#344054" Margin="0,0,0,16"/>
-
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="在桌面创建快捷方式" Style="{StaticResource PrimaryOrangeButton}" Margin="0,0,12,0" Click="BtnCreateDesktopShortcut_Click"/>
-                                <Button Content="打开本地数据与注册表/HOSTS备份目录" Style="{StaticResource OutlineSecondaryButton}" Click="BtnOpenBackupFolder_Click"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- ======================= 通用滑出弹窗：忽略区 / 优化历史记录管理 ======================= -->
-            <Border x:Name="ModalDrawerOverlay"
-                    Grid.Row="1"
-                    Background="#55000000"
-                    Visibility="Collapsed">
-                <Border Width="580"
-                        MaxHeight="490"
-                        Background="#FFFFFF"
-                        CornerRadius="10"
-                        Padding="20"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                            <TextBlock x:Name="TxtDrawerTitle" Text="忽略区管理" FontSize="16" FontWeight="Bold" Foreground="#1F2329"/>
-                            <Button Content="✕" Width="28" Height="26" HorizontalAlignment="Right" Style="{StaticResource GhostLinkButton}" Click="BtnCloseDrawer_Click"/>
-                        </DockPanel>
-
-                        <ListBox x:Name="LbDrawerItems" Grid.Row="1" BorderBrush="#E4E7EC" BorderThickness="1">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel Margin="6,6">
-                                        <Button DockPanel.Dock="Right"
-                                                Content="{Binding ActionLabel}"
-                                                Style="{StaticResource OutlineSecondaryButton}"
-                                                Height="26"
-                                                Padding="10,0"
-                                                Tag="{Binding}"
-                                                Click="BtnDrawerItemAction_Click"/>
-                                        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="#1F2329" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="#667085" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                            <Button x:Name="BtnDrawerClearAll" Content="全部恢复/清空" Style="{StaticResource OutlineSecondaryButton}" Margin="0,0,10,0" Click="BtnDrawerClearAll_Click"/>
-                            <Button Content="关闭" Style="{StaticResource PrimaryOrangeButton}" Width="84" Click="BtnCloseDrawer_Click"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Border>
         </Grid>
-    </Grid>
+    </Border>
 </Window>

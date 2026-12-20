@@ -10,7 +10,9 @@ namespace CleanGuard.Modules.PopupBlocker
     public enum PopupBlockAction
     {
         CloseWindow = 0,
-        HideWindow = 1
+        HideWindow = 1,
+        TerminateProcess = 2,
+        IfeoBlock = 3
     }
 
     public enum PopupScreenRegion
@@ -111,7 +113,16 @@ namespace CleanGuard.Modules.PopupBlocker
         [ScriptIgnore]
         public string ActionText
         {
-            get { return Action == PopupBlockAction.HideWindow ? "仅隐藏" : "关闭窗口"; }
+            get
+            {
+                switch (Action)
+                {
+                    case PopupBlockAction.HideWindow: return "仅隐藏";
+                    case PopupBlockAction.TerminateProcess: return "强杀进程";
+                    case PopupBlockAction.IfeoBlock: return "源头禁启";
+                    default: return "关闭窗口";
+                }
+            }
         }
 
         [ScriptIgnore]
@@ -169,6 +180,7 @@ namespace CleanGuard.Modules.PopupBlocker
         public int Height { get; set; }
         public PopupScreenRegion Region { get; set; }
         public bool IsProtected { get; set; }
+        public bool IsElevated { get; set; }
         public string SnapshotPath { get; set; }
 
         public string RegionText

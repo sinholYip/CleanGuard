@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using CleanGuard.Core;
 using CleanGuard.Modules.PopupBlocker;
 
 namespace CleanGuard.Views
@@ -13,6 +16,11 @@ namespace CleanGuard.Views
         public PopupRuleDialog(InspectedWindowInfo picked, PopupRule existingRule)
         {
             InitializeComponent();
+            Icon = IconHelper.GetBrandImageSource();
+            SourceInitialized += delegate
+            {
+                NativeMethods.ApplyRoundedBorderlessFrame(new WindowInteropHelper(this).Handle);
+            };
 
             if (existingRule != null)
             {
@@ -70,7 +78,7 @@ namespace CleanGuard.Views
                 TxtDialogHeader.Text = "手动新建弹窗拦截规则";
                 ResultRule = new PopupRule();
                 PreviewContainer.Visibility = Visibility.Collapsed;
-                Height = 400;
+                Height = 415;
                 SelectComboByTag(CbRegion, "0");
                 SelectComboByTag(CbAction, "0");
             }
@@ -121,7 +129,26 @@ namespace CleanGuard.Views
 
             ComboBoxItem actItem = CbAction.SelectedItem as ComboBoxItem;
             int actVal = actItem != null ? Convert.ToInt32(actItem.Tag) : 0;
-            ResultRule.Action = (PopupBlockAction)actVal;
+            PopupBlockAction chosenAction = (PopupBlockAction)actVal;
+
+            if (chosenAction == PopupBlockAction.TerminateProcess || chosenAction == PopupBlockAction.IfeoBlock)
+            {
+                if (PopupBlockerEngine.IsKillOrIfeoForbidden(proc))
+                {
+                    MessageBox.Show(
+                        string.Format("安全保护：禁止对系统核心或常用主程序 [{0}] 使用「强杀进程 / 源头禁启」模式。\n建议改用「关闭窗口」或「仅隐藏」模式，防止误杀正常软件。", proc),
+                        "安全拦截提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (chosenAction == PopupBlockAction.IfeoBlock && !PrivilegeHelper.IsAdministrator())
+                {
+                    MessageBox.Show("配置「源头禁启 (IFEO)」需要管理员权限，请先点击主窗口右上角「提权模式」后再启用。",
+                        "需要管理员权限", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            ResultRule.Action = chosenAction;
             ResultRule.IsEnabled = true;
 
             DialogResult = true;
@@ -132,6 +159,19 @@ namespace CleanGuard.Views
         {
             DialogResult = false;
             Close();
+        }
+
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                DialogResult = false;
+                Close();
+            }
+            else if (e.Key == Key.Enter)
+            {
+                BtnOk_Click(sender, null);
+            }
         }
     }
 }
