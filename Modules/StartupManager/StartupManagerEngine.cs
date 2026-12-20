@@ -1,0 +1,790 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using CleanGuard.Core;
+using CleanGuard.Services;
+using Microsoft.Win32;
+
+namespace CleanGuard.Modules.StartupManager
+{
+    public class StartupManagerEngine
+    {
+        private readonly string _historyPath;
+        private readonly string _disabledRegStorePath;
+        public List<StartupHistoryRecord> History { get; private set; }
+
+        public StartupManagerEngine()
+        {
+            _historyPath = Path.Combine(AppConfig.DataDir, "startup_history.json");
+            _disabledRegStorePath = Path.Combine(AppConfig.DataDir, "disabled_reg_items.json");
+            History = AppConfig.LoadJson<List<StartupHistoryRecord>>(_historyPath) ?? new List<StartupHistoryRecord>();
+        }
+
+        public List<StartupEntry> LoadAll(bool includeMicrosoftServicesAndTasks)
+        {
+            List<StartupEntry> items = new List<StartupEntry>();
+            HashSet<string> ignored = new HashSet<string>(
+                AppConfig.Current.StartupIgnoredKeys ?? new List<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            // 1. 注册表启动项 (HKCU / HKLM / WOW6432Node)
+            LoadRegistryRunKey(items, false, false,
+                @"Software\Microsoft\Windows\CurrentVersion\Run",
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+                "注册表 (当前用户)");
+
+            LoadRegistryRunKey(items, true, false,
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+                "注册表 (系统全局)");
+
+            LoadRegistryRunKey(items, true, true,
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32",
+                "注册表 (32位全局)");
+
+            // 同时加载由本工具回退备份禁用的注册表项（当无权限写 HKLM StartupApproved 时的本地备份）
+            LoadFallbackDisabledRegItems(items);
+
+            // 2. 启动文件夹
+            LoadStartupFolder(items,
+                Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                false,
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+                "启动文件夹 (当前用户)");
+
+            LoadStartupFolder(items,
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+                true,
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+                "启动文件夹 (公共)");
+
+            // 3. Windows 服务项
+            LoadServices(items, includeMicrosoftServicesAndTasks);
+
+            // 4. 计划任务
+            LoadScheduledTasks(items, includeMicrosoftServicesAndTasks);
+
+            foreach (StartupEntry entry in items)
+            {
+                entry.IsIgnored = ignored.Contains(entry.UniqueKey);
+                EvaluateRecommendation(entry);
+            }
+
+            return items
+                .OrderByDescending(x => x.IsEnabled)
+                .ThenBy(x => x.Recommendation == StartupRecommendation.Keep ? 1 : 0)
+                .ThenBy(x => x.Name)
+                .ToList();
+        }
+
+        public bool SetEntryEnabled(StartupEntry entry, bool enable, bool recordHistory, out string message)
+        {
+            message = string.Empty;
+            if (entry.RequiresAdmin && !PrivilegeHelper.IsAdministrator())
+            {
+                message = "修改系统全局启动项/服务/计划任务需要管理员权限，请点击右上角「提权运行」。";
+                return false;
+            }
+
+            bool prev = entry.IsEnabled;
+            bool ok = false;
+
+            try
+            {
+                switch (entry.SourceKind)
+                {
+                    case StartupSourceKind.RegistryRun:
+                        ok = SetRegistryStartupApproved(entry, enable, out message);
+                        break;
+
+                    case StartupSourceKind.StartupFolder:
+                        ok = SetStartupFolderApproved(entry, enable, out message);
+                        break;
+
+                    case StartupSourceKind.WindowsService:
+                        ok = SetWindowsServiceEnabled(entry, enable, out message);
+                        break;
+
+                    case StartupSourceKind.ScheduledTask:
+                        ok = SetScheduledTaskEnabled(entry, enable, out message);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                message = ex.Message;
+                ok = false;
+            }
+
+            if (ok)
+            {
+                entry.IsEnabled = enable;
+                EvaluateRecommendation(entry);
+                if (recordHistory && prev != enable)
+                {
+                    History.Insert(0, new StartupHistoryRecord
+                    {
+                        UniqueKey = entry.UniqueKey,
+                        Name = entry.Name,
+                        CategoryText = entry.CategoryText,
+                        ActionSummary = enable ? "允许开机启动" : "禁止开机启动",
+                        PreviousEnabledState = prev,
+                        TimeText = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+                    });
+                    if (History.Count > 200) History.RemoveRange(200, History.Count - 200);
+                    AppConfig.SaveJson(_historyPath, History);
+                }
+            }
+
+            return ok;
+        }
+
+        public bool DeleteEntry(StartupEntry entry, out string message)
+        {
+            message = string.Empty;
+            if (entry.RequiresAdmin && !PrivilegeHelper.IsAdministrator())
+            {
+                message = "删除该项需要管理员权限，请先点击右上角「提权运行」。";
+                return false;
+            }
+
+            try
+            {
+                if (entry.SourceKind == StartupSourceKind.RegistryRun)
+                {
+                    RegistryKey hive = entry.IsLocalMachineHive ? Registry.LocalMachine : Registry.CurrentUser;
+                    using (RegistryKey key = hive.OpenSubKey(entry.RegSubKeyPath, true))
+                    {
+                        if (key != null) key.DeleteValue(entry.EntryInternalName, false);
+                    }
+                    using (RegistryKey appKey = hive.OpenSubKey(entry.RegApprovedSubKeyPath, true))
+                    {
+                        if (appKey != null) appKey.DeleteValue(entry.EntryInternalName, false);
+                    }
+                    RemoveFallbackDisabledItem(entry.UniqueKey);
+                    message = "已删除启动项：" + entry.Name;
+                    return true;
+                }
+                else if (entry.SourceKind == StartupSourceKind.StartupFolder)
+                {
+                    if (File.Exists(entry.RawCommand))
+                        File.Delete(entry.RawCommand);
+                    message = "已删除启动快捷方式：" + entry.Name;
+                    return true;
+                }
+                else if (entry.SourceKind == StartupSourceKind.WindowsService)
+                {
+                    Tuple<int, string> res = PrivilegeHelper.RunHiddenCommand(
+                        "sc.exe", string.Format("delete \"{0}\"", entry.EntryInternalName), 6000);
+                    if (res.Item1 == 0)
+                    {
+                        message = "已删除服务项：" + entry.Name;
+                        return true;
+                    }
+                    message = "删除服务失败：" + res.Item2;
+                    return false;
+                }
+                else if (entry.SourceKind == StartupSourceKind.ScheduledTask)
+                {
+                    Tuple<int, string> res = PrivilegeHelper.RunHiddenCommand(
+                        "schtasks.exe", string.Format("/Delete /F /TN \"{0}\"", entry.EntryInternalName), 6000);
+                    if (res.Item1 == 0)
+                    {
+                        message = "已删除计划任务：" + entry.Name;
+                        return true;
+                    }
+                    message = "删除计划任务失败：" + res.Item2;
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "删除失败：" + ex.Message;
+            }
+            return false;
+        }
+
+        private void LoadRegistryRunKey(
+            List<StartupEntry> list, bool isLocalMachine, bool isWow64,
+            string runPath, string approvedPath, string locationLabel)
+        {
+            RegistryKey hive = isLocalMachine ? Registry.LocalMachine : Registry.CurrentUser;
+            Dictionary<string, bool> approvedMap = ReadStartupApprovedMap(hive, approvedPath);
+
+            try
+            {
+                using (RegistryKey key = hive.OpenSubKey(runPath, false))
+                {
+                    if (key == null) return;
+                    foreach (string valName in key.GetValueNames())
+                    {
+                        if (string.IsNullOrWhiteSpace(valName)) continue;
+                        string rawCmd = Convert.ToString(key.GetValue(valName) ?? "");
+                        if (string.IsNullOrWhiteSpace(rawCmd)) continue;
+
+                        string exePath = PrivilegeHelper.ExtractExecutableFromCommand(rawCmd);
+                        bool enabled = true;
+                        if (approvedMap.ContainsKey(valName))
+                            enabled = approvedMap[valName];
+
+                        StartupEntry entry = BuildEntryMetadata(
+                            (isLocalMachine ? "HKLM\\" : "HKCU\\") + runPath + "\\" + valName,
+                            valName,
+                            rawCmd,
+                            exePath,
+                            locationLabel,
+                            StartupTabCategory.Startup,
+                            StartupSourceKind.RegistryRun,
+                            enabled,
+                            isLocalMachine);
+
+                        entry.IsLocalMachineHive = isLocalMachine;
+                        entry.IsWow6432 = isWow64;
+                        entry.RegSubKeyPath = runPath;
+                        entry.RegApprovedSubKeyPath = approvedPath;
+                        entry.EntryInternalName = valName;
+
+                        list.Add(entry);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void LoadStartupFolder(
+            List<StartupEntry> list, string folderPath, bool isCommon,
+            string approvedPath, string locationLabel)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) return;
+            RegistryKey hive = isCommon ? Registry.LocalMachine : Registry.CurrentUser;
+            Dictionary<string, bool> approvedMap = ReadStartupApprovedMap(hive, approvedPath);
+
+            try
+            {
+                foreach (string file in Directory.GetFiles(folderPath))
+                {
+                    string fileName = Path.GetFileName(file);
+                    if (string.IsNullOrEmpty(fileName) || fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string target = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
+                        ? ShortcutHelper.ResolveShortcutTarget(file)
+                        : file;
+                    if (string.IsNullOrWhiteSpace(target)) target = file;
+
+                    bool enabled = true;
+                    if (approvedMap.ContainsKey(fileName))
+                        enabled = approvedMap[fileName];
+
+                    StartupEntry entry = BuildEntryMetadata(
+                        "FOLDER\\" + file,
+                        Path.GetFileNameWithoutExtension(fileName),
+                        file,
+                        target,
+                        locationLabel,
+                        StartupTabCategory.Startup,
+                        StartupSourceKind.StartupFolder,
+                        enabled,
+                        isCommon);
+
+                    entry.IsLocalMachineHive = isCommon;
+                    entry.RegApprovedSubKeyPath = approvedPath;
+                    entry.EntryInternalName = fileName;
+                    list.Add(entry);
+                }
+            }
+            catch { }
+        }
+
+        private void LoadServices(List<StartupEntry> list, bool includeMicrosoft)
+        {
+            string servicesSub = @"SYSTEM\CurrentControlSet\Services";
+            try
+            {
+                using (RegistryKey root = Registry.LocalMachine.OpenSubKey(servicesSub, false))
+                {
+                    if (root == null) return;
+                    foreach (string svcName in root.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using (RegistryKey sk = root.OpenSubKey(svcName, false))
+                            {
+                                if (sk == null) continue;
+                                int type = Convert.ToInt32(sk.GetValue("Type") ?? 0);
+                                // 仅枚举 Win32 用户态服务 (0x10 独立进程, 0x20 共享进程, 含交互标志)
+                                if ((type & 0x10) == 0 && (type & 0x20) == 0) continue;
+
+                                int start = Convert.ToInt32(sk.GetValue("Start") ?? 3);
+                                // 仅展示自动启动 (2) 与已禁用 (4) 的服务项（与火绒服务启动项逻辑一致）
+                                if (start != 2 && start != 4) continue;
+
+                                string rawImg = Convert.ToString(sk.GetValue("ImagePath") ?? "");
+                                if (string.IsNullOrWhiteSpace(rawImg)) continue;
+
+                                string exePath = NormalizeServiceImagePath(rawImg);
+                                if (exePath.IndexOf(@"\Windows\System32\svchost.exe", StringComparison.OrdinalIgnoreCase) >= 0 && !includeMicrosoft)
+                                    continue;
+
+                                string dispName = Convert.ToString(sk.GetValue("DisplayName") ?? svcName);
+                                if (dispName.StartsWith("@")) dispName = svcName;
+
+                                StartupEntry entry = BuildEntryMetadata(
+                                    "SVC\\" + svcName,
+                                    dispName,
+                                    rawImg,
+                                    exePath,
+                                    "系统服务 (" + svcName + ")",
+                                    StartupTabCategory.Service,
+                                    StartupSourceKind.WindowsService,
+                                    start == 2,
+                                    true);
+
+                                entry.EntryInternalName = svcName;
+                                if (entry.IsMicrosoft && !includeMicrosoft)
+                                    continue;
+
+                                list.Add(entry);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void LoadScheduledTasks(List<StartupEntry> list, bool includeMicrosoft)
+        {
+            try
+            {
+                Type serviceType = Type.GetTypeFromProgID("Schedule.Service");
+                if (serviceType == null) return;
+                dynamic service = Activator.CreateInstance(serviceType);
+                service.Connect();
+                dynamic rootFolder = service.GetFolder("\\");
+                EnumerateTaskFolder(rootFolder, list, includeMicrosoft);
+            }
+            catch { }
+        }
+
+        private void EnumerateTaskFolder(dynamic folder, List<StartupEntry> list, bool includeMicrosoft)
+        {
+            try
+            {
+                string folderPath = Convert.ToString(folder.Path ?? "\\");
+                if (!includeMicrosoft && folderPath.StartsWith(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 仅保留用户体验改进计划等常见可优化项，跳过系统底层维护任务防误关
+                    if (folderPath.IndexOf("Customer Experience", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        folderPath.IndexOf("Application Experience", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        return;
+                    }
+                }
+
+                dynamic tasks = folder.GetTasks(1);
+                foreach (dynamic task in tasks)
+                {
+                    try
+                    {
+                        string taskPath = Convert.ToString(task.Path);
+                        string taskName = Convert.ToString(task.Name);
+                        if (string.Equals(taskName, AutoStartSelfManager.TaskName, StringComparison.OrdinalIgnoreCase))
+                            continue; // 本工具自身的免UAC自启任务单独由顶部开关管理
+
+                        bool enabled = Convert.ToBoolean(task.Enabled);
+                        string rawExec = string.Empty;
+                        string author = string.Empty;
+
+                        try
+                        {
+                            dynamic def = task.Definition;
+                            try { author = Convert.ToString(def.RegistrationInfo.Author ?? ""); } catch { }
+                            foreach (dynamic act in def.Actions)
+                            {
+                                try
+                                {
+                                    string p = Convert.ToString(act.Path ?? "");
+                                    string a = Convert.ToString(act.Arguments ?? "");
+                                    if (!string.IsNullOrWhiteSpace(p))
+                                    {
+                                        rawExec = (p + " " + a).Trim();
+                                        break;
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                        catch { }
+
+                        if (string.IsNullOrWhiteSpace(rawExec)) rawExec = taskPath;
+                        string exePath = PrivilegeHelper.ExtractExecutableFromCommand(rawExec);
+
+                        StartupEntry entry = BuildEntryMetadata(
+                            "TASK\\" + taskPath,
+                            taskName,
+                            rawExec,
+                            exePath,
+                            "计划任务 (" + taskPath + ")",
+                            StartupTabCategory.ScheduledTask,
+                            StartupSourceKind.ScheduledTask,
+                            enabled,
+                            true);
+
+                        entry.EntryInternalName = taskPath;
+                        if (!string.IsNullOrWhiteSpace(author) && string.IsNullOrWhiteSpace(entry.Publisher))
+                            entry.Publisher = author;
+
+                        if (entry.IsMicrosoft && !includeMicrosoft &&
+                            taskPath.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        list.Add(entry);
+                    }
+                    catch { }
+                }
+
+                dynamic subFolders = folder.GetFolders(0);
+                foreach (dynamic sub in subFolders)
+                {
+                    string subPath = Convert.ToString(sub.Path ?? "");
+                    if (!includeMicrosoft &&
+                        subPath.StartsWith(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 仅深入常见遥测目录
+                        if (subPath.Equals(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase) ||
+                            subPath.IndexOf("Experience", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            EnumerateTaskFolder(sub, list, includeMicrosoft);
+                        }
+                        continue;
+                    }
+                    EnumerateTaskFolder(sub, list, includeMicrosoft);
+                }
+            }
+            catch { }
+        }
+
+        private StartupEntry BuildEntryMetadata(
+            string uniqueKey, string name, string rawCmd, string exePath,
+            string locationLabel, StartupTabCategory category, StartupSourceKind kind,
+            bool isEnabled, bool requiresAdmin)
+        {
+            string expandedExe = Environment.ExpandEnvironmentVariables(exePath ?? "");
+            bool exists = File.Exists(expandedExe);
+            if (!exists && !string.IsNullOrWhiteSpace(expandedExe) && !expandedExe.Contains("\\"))
+            {
+                // 系统 PATH 中的命令（如 cmd.exe / rundll32.exe）
+                string sysCandidate = Path.Combine(Environment.SystemDirectory, expandedExe);
+                if (File.Exists(sysCandidate))
+                {
+                    expandedExe = sysCandidate;
+                    exists = true;
+                }
+            }
+
+            string desc = string.Empty;
+            string company = string.Empty;
+            if (exists)
+            {
+                try
+                {
+                    FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(expandedExe);
+                    desc = fvi.FileDescription ?? "";
+                    company = fvi.CompanyName ?? "";
+                }
+                catch { }
+            }
+
+            bool isMs = (company.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                        expandedExe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase);
+
+            return new StartupEntry
+            {
+                UniqueKey = uniqueKey,
+                Name = !string.IsNullOrWhiteSpace(desc) && category == StartupTabCategory.Startup ? string.Format("{0} ({1})", desc, name) : name,
+                Description = !string.IsNullOrWhiteSpace(desc) ? desc : rawCmd,
+                Publisher = company,
+                RawCommand = rawCmd,
+                ExecutablePath = expandedExe,
+                LocationLabel = locationLabel,
+                Category = category,
+                SourceKind = kind,
+                IsEnabled = isEnabled,
+                IsTargetValid = exists || rawCmd.StartsWith("TASK\\"),
+                IsMicrosoft = isMs,
+                RequiresAdmin = requiresAdmin,
+                AppIcon = IconHelper.GetFileIcon(expandedExe)
+            };
+        }
+
+        private void EvaluateRecommendation(StartupEntry entry)
+        {
+            string selfExe = PrivilegeHelper.GetExecutablePath();
+            if (!string.IsNullOrEmpty(entry.ExecutablePath) &&
+                entry.ExecutablePath.Equals(selfExe, StringComparison.OrdinalIgnoreCase))
+            {
+                entry.Recommendation = StartupRecommendation.Keep;
+                return;
+            }
+
+            if (!entry.IsTargetValid && !string.IsNullOrWhiteSpace(entry.ExecutablePath) &&
+                entry.ExecutablePath.Length > 3 && entry.ExecutablePath[1] == ':')
+            {
+                entry.Recommendation = StartupRecommendation.RecommendDelete;
+                return;
+            }
+
+            string lower = (entry.Name + " " + entry.ExecutablePath + " " + entry.Publisher).ToLowerInvariant();
+
+            // 系统核心输入法、显卡声卡驱动、安全防护建议保持现状
+            string[] keepKeywords = new string[]
+            {
+                "ctfmon", "windows defender", "securityhealth", "realtek", "nvidia",
+                "amd ", "radeon", "intel(r)", "synaptics", "hid", "logitech", "lghub",
+                "huorong", "hips", "cleanguard"
+            };
+            foreach (string kw in keepKeywords)
+            {
+                if (lower.Contains(kw))
+                {
+                    entry.Recommendation = StartupRecommendation.Keep;
+                    return;
+                }
+            }
+
+            // 常见云盘、影音、游戏平台、更新助手、聊天软件自启建议可禁止以提速开机
+            string[] optimizeKeywords = new string[]
+            {
+                "update", "steam", "wegame", "epicgames", "baiduyun", "baidunetdisk",
+                "qqmusic", "cloudmusic", "kugou", "kuwo", "thunder", "xunlei", "xlsp",
+                "iqiyi", "youku", "qqlive", "douyin", "weixin", "wechat", "feishu",
+                "dingtalk", "wps", "adobe", "onedrive", "figma", "ceip", "consolidator"
+            };
+            foreach (string kw in optimizeKeywords)
+            {
+                if (lower.Contains(kw))
+                {
+                    entry.Recommendation = StartupRecommendation.RecommendDisable;
+                    return;
+                }
+            }
+
+            entry.Recommendation = entry.IsMicrosoft ? StartupRecommendation.Keep : StartupRecommendation.RecommendDisable;
+        }
+
+        private static Dictionary<string, bool> ReadStartupApprovedMap(RegistryKey hive, string subPath)
+        {
+            Dictionary<string, bool> map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (RegistryKey key = hive.OpenSubKey(subPath, false))
+                {
+                    if (key == null) return map;
+                    foreach (string name in key.GetValueNames())
+                    {
+                        byte[] data = key.GetValue(name) as byte[];
+                        if (data != null && data.Length >= 4)
+                        {
+                            // Windows 标准：首字节偶数(0x02/0x06)代表启用，奇数(0x03/0x01)代表禁用
+                            bool enabled = (data[0] % 2 == 0);
+                            map[name] = enabled;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        private bool SetRegistryStartupApproved(StartupEntry entry, bool enable, out string message)
+        {
+            RegistryKey hive = entry.IsLocalMachineHive ? Registry.LocalMachine : Registry.CurrentUser;
+
+            // 如果是之前回退存储禁用的条目，恢复时写回原 Run 键
+            if (enable && RestoreFromFallbackDisabledStore(entry))
+            {
+                message = "已恢复启动项：" + entry.Name;
+                return true;
+            }
+
+            try
+            {
+                using (RegistryKey appKey = hive.CreateSubKey(entry.RegApprovedSubKeyPath))
+                {
+                    if (appKey != null)
+                    {
+                        byte[] payload = BuildStartupApprovedBytes(enable);
+                        appKey.SetValue(entry.EntryInternalName, payload, RegistryValueKind.Binary);
+                        message = (enable ? "已允许开机启动：" : "已禁止开机启动：") + entry.Name;
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                message = "操作注册表启动状态失败：" + ex.Message;
+                return false;
+            }
+
+            message = "无法打开 StartupApproved 注册表键";
+            return false;
+        }
+
+        private bool SetStartupFolderApproved(StartupEntry entry, bool enable, out string message)
+        {
+            RegistryKey hive = entry.IsLocalMachineHive ? Registry.LocalMachine : Registry.CurrentUser;
+            using (RegistryKey appKey = hive.CreateSubKey(entry.RegApprovedSubKeyPath))
+            {
+                if (appKey != null)
+                {
+                    appKey.SetValue(entry.EntryInternalName, BuildStartupApprovedBytes(enable), RegistryValueKind.Binary);
+                    message = (enable ? "已允许启动：" : "已禁止启动：") + entry.Name;
+                    return true;
+                }
+            }
+            message = "无法修改启动文件夹状态";
+            return false;
+        }
+
+        private static byte[] BuildStartupApprovedBytes(bool enable)
+        {
+            byte[] bytes = new byte[12];
+            if (enable)
+            {
+                bytes[0] = 0x02;
+            }
+            else
+            {
+                bytes[0] = 0x03;
+                byte[] ft = BitConverter.GetBytes(DateTime.UtcNow.ToFileTimeUtc());
+                Array.Copy(ft, 0, bytes, 4, 8);
+            }
+            return bytes;
+        }
+
+        private static bool SetWindowsServiceEnabled(StartupEntry entry, bool enable, out string message)
+        {
+            string startMode = enable ? "auto" : "disabled";
+            Tuple<int, string> res = PrivilegeHelper.RunHiddenCommand(
+                "sc.exe",
+                string.Format("config \"{0}\" start= {1}", entry.EntryInternalName, startMode),
+                6000);
+            if (res.Item1 == 0)
+            {
+                message = (enable ? "已设为自动启动服务：" : "已禁用服务自启：") + entry.Name;
+                return true;
+            }
+            message = "修改服务失败：" + res.Item2;
+            return false;
+        }
+
+        private static bool SetScheduledTaskEnabled(StartupEntry entry, bool enable, out string message)
+        {
+            try
+            {
+                Type serviceType = Type.GetTypeFromProgID("Schedule.Service");
+                if (serviceType != null)
+                {
+                    dynamic service = Activator.CreateInstance(serviceType);
+                    service.Connect();
+                    string fullPath = entry.EntryInternalName;
+                    int lastSlash = fullPath.LastIndexOf('\\');
+                    string folderPath = lastSlash <= 0 ? "\\" : fullPath.Substring(0, lastSlash);
+                    string taskName = fullPath.Substring(lastSlash + 1);
+                    dynamic folder = service.GetFolder(folderPath);
+                    dynamic task = folder.GetTask(taskName);
+                    task.Enabled = enable;
+                    message = (enable ? "已启用计划任务：" : "已禁用计划任务：") + entry.Name;
+                    return true;
+                }
+            }
+            catch { }
+
+            string flag = enable ? "/ENABLE" : "/DISABLE";
+            Tuple<int, string> res = PrivilegeHelper.RunHiddenCommand(
+                "schtasks.exe",
+                string.Format("/Change /TN \"{0}\" {1}", entry.EntryInternalName, flag),
+                6000);
+            if (res.Item1 == 0)
+            {
+                message = (enable ? "已启用计划任务：" : "已禁用计划任务：") + entry.Name;
+                return true;
+            }
+            message = "修改计划任务失败：" + res.Item2;
+            return false;
+        }
+
+        private static string NormalizeServiceImagePath(string raw)
+        {
+            string s = Environment.ExpandEnvironmentVariables(raw.Trim());
+            if (s.StartsWith(@"\??\", StringComparison.Ordinal))
+                s = s.Substring(4);
+            if (s.StartsWith(@"SystemRoot\", StringComparison.OrdinalIgnoreCase))
+                s = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), s.Substring(11));
+            return PrivilegeHelper.ExtractExecutableFromCommand(s);
+        }
+
+        private class FallbackDisabledRegRecord
+        {
+            public string UniqueKey { get; set; }
+            public bool IsLocalMachine { get; set; }
+            public string RegSubKeyPath { get; set; }
+            public string RegApprovedSubKeyPath { get; set; }
+            public string ValueName { get; set; }
+            public string RawCommand { get; set; }
+            public string LocationLabel { get; set; }
+        }
+
+        private void LoadFallbackDisabledRegItems(List<StartupEntry> items)
+        {
+            List<FallbackDisabledRegRecord> saved = AppConfig.LoadJson<List<FallbackDisabledRegRecord>>(_disabledRegStorePath);
+            if (saved == null) return;
+            HashSet<string> existing = new HashSet<string>(items.Select(x => x.UniqueKey), StringComparer.OrdinalIgnoreCase);
+
+            foreach (FallbackDisabledRegRecord r in saved)
+            {
+                if (existing.Contains(r.UniqueKey)) continue;
+                string exe = PrivilegeHelper.ExtractExecutableFromCommand(r.RawCommand);
+                StartupEntry entry = BuildEntryMetadata(
+                    r.UniqueKey, r.ValueName, r.RawCommand, exe, r.LocationLabel,
+                    StartupTabCategory.Startup, StartupSourceKind.RegistryRun, false, r.IsLocalMachine);
+                entry.IsLocalMachineHive = r.IsLocalMachine;
+                entry.RegSubKeyPath = r.RegSubKeyPath;
+                entry.RegApprovedSubKeyPath = r.RegApprovedSubKeyPath;
+                entry.EntryInternalName = r.ValueName;
+                items.Add(entry);
+            }
+        }
+
+        private bool RestoreFromFallbackDisabledStore(StartupEntry entry)
+        {
+            List<FallbackDisabledRegRecord> saved = AppConfig.LoadJson<List<FallbackDisabledRegRecord>>(_disabledRegStorePath);
+            if (saved == null) return false;
+            FallbackDisabledRegRecord found = saved.FirstOrDefault(x => string.Equals(x.UniqueKey, entry.UniqueKey, StringComparison.OrdinalIgnoreCase));
+            if (found == null) return false;
+
+            RegistryKey hive = found.IsLocalMachine ? Registry.LocalMachine : Registry.CurrentUser;
+            using (RegistryKey key = hive.OpenSubKey(found.RegSubKeyPath, true))
+            {
+                if (key == null) return false;
+                key.SetValue(found.ValueName, found.RawCommand, RegistryValueKind.String);
+            }
+            saved.Remove(found);
+            AppConfig.SaveJson(_disabledRegStorePath, saved);
+            return true;
+        }
+
+        private void RemoveFallbackDisabledItem(string uniqueKey)
+        {
+            List<FallbackDisabledRegRecord> saved = AppConfig.LoadJson<List<FallbackDisabledRegRecord>>(_disabledRegStorePath);
+            if (saved == null) return;
+            if (saved.RemoveAll(x => string.Equals(x.UniqueKey, uniqueKey, StringComparison.OrdinalIgnoreCase)) > 0)
+                AppConfig.SaveJson(_disabledRegStorePath, saved);
+        }
+    }
+}

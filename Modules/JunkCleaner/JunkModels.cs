@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using CleanGuard.Core;
+
+namespace CleanGuard.Modules.JunkCleaner
+{
+    public enum JunkCategoryType
+    {
+        SystemGarbage = 0,
+        SoftwareGarbage = 1,
+        RegistryGarbage = 2,
+        ShortcutGarbage = 3,
+        UsageTraces = 4
+    }
+
+    public enum JunkEntryKind
+    {
+        FileEntry,
+        DirectoryContent,
+        RegistryValue,
+        RegistryKey,
+        RecycleBin
+    }
+
+    public class JunkDetailEntry
+    {
+        public string DisplayPath { get; set; }
+        public string ExtraTarget { get; set; } // 注册表值名等
+        public long SizeBytes { get; set; }
+        public JunkEntryKind Kind { get; set; }
+
+        public string FormattedSize
+        {
+            get
+            {
+                if (Kind == JunkEntryKind.RegistryKey || Kind == JunkEntryKind.RegistryValue)
+                    return "注册表项";
+                return AppConfig.FormatSize(SizeBytes);
+            }
+        }
+    }
+
+    public class JunkRuleGroup : INotifyPropertyChanged
+    {
+        private bool _isChecked;
+        private bool _isIgnored;
+        private string _statusText;
+
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public JunkCategoryType Category { get; set; }
+        public bool DefaultChecked { get; set; }
+        public bool IsCaution { get; set; } // true = 谨慎清理, false = 建议清理
+        public List<JunkDetailEntry> Entries { get; set; }
+
+        public long TotalBytes { get; set; }
+        public int ItemCount { get { return Entries != null ? Entries.Count : 0; } }
+
+        public bool IsChecked
+        {
+            get { return _isChecked; }
+            set
+            {
+                if (_isChecked != value)
+                {
+                    _isChecked = value;
+                    OnPropertyChanged("IsChecked");
+                    if (SelectionChanged != null) SelectionChanged();
+                }
+            }
+        }
+
+        public bool IsIgnored
+        {
+            get { return _isIgnored; }
+            set
+            {
+                if (_isIgnored != value)
+                {
+                    _isIgnored = value;
+                    OnPropertyChanged("IsIgnored");
+                }
+            }
+        }
+
+        public string StatusText
+        {
+            get { return _statusText; }
+            set
+            {
+                if (_statusText != value)
+                {
+                    _statusText = value;
+                    OnPropertyChanged("StatusText");
+                }
+            }
+        }
+
+        public string CategoryName
+        {
+            get
+            {
+                switch (Category)
+                {
+                    case JunkCategoryType.SystemGarbage: return "系统垃圾";
+                    case JunkCategoryType.SoftwareGarbage: return "常用软件垃圾";
+                    case JunkCategoryType.RegistryGarbage: return "注册表垃圾";
+                    case JunkCategoryType.ShortcutGarbage: return "快捷方式";
+                    case JunkCategoryType.UsageTraces: return "使用痕迹";
+                    default: return "其他";
+                }
+            }
+        }
+
+        public string AdviceBadgeText
+        {
+            get { return IsCaution ? "谨慎清理" : "建议清理"; }
+        }
+
+        public string SummaryCountOrSize
+        {
+            get
+            {
+                if (Category == JunkCategoryType.RegistryGarbage)
+                    return string.Format("{0} 条", ItemCount);
+                if (Category == JunkCategoryType.ShortcutGarbage)
+                    return string.Format("{0} 项 ({1})", ItemCount, AppConfig.FormatSize(TotalBytes));
+                return string.Format("{0} ({1} 项)", AppConfig.FormatSize(TotalBytes), ItemCount);
+            }
+        }
+
+        public ObservableCollection<JunkDetailEntry> PreviewEntries { get; set; }
+        public Action SelectionChanged;
+
+        public JunkRuleGroup()
+        {
+            Entries = new List<JunkDetailEntry>();
+            PreviewEntries = new ObservableCollection<JunkDetailEntry>();
+            _statusText = "待清理";
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+        protected void OnPropertyChanged(string name)
+        {
+            PropertyChangedEventHandler h = PropertyChanged;
+            if (h != null) h(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
+    public class JunkCleanReport
+    {
+        public long FreedBytes { get; set; }
+        public int CleanedItems { get; set; }
+        public int SkippedLockedItems { get; set; }
+        public string BackupFilePath { get; set; }
+    }
+}

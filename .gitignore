@@ -1,0 +1,11 @@
+# Build intermediates
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+
+# Keep root prebuilt CleanGuard.exe optional or distributed via GitHub Releases
+CleanGuard.exe
