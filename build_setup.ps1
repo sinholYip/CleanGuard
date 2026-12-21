@@ -5,13 +5,13 @@ if (-not (Test-Path $msbuild)) {
     throw "未找到 MSBuild 4.8: $msbuild"
 }
 
-Write-Host "[1/3] 编译主程序 CleanGuard.exe..." -ForegroundColor Cyan
+Write-Host "[1/3] 编译主程序 DAFT CLEAN.exe..." -ForegroundColor Cyan
 & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build.ps1")
 if ($LASTEXITCODE -ne 0) {
     throw "主程序编译失败"
 }
 
-$mainExe = Join-Path $PSScriptRoot "bin\Release\CleanGuard.exe"
+$mainExe = Join-Path $PSScriptRoot "bin\Release\DAFT CLEAN.exe"
 $rulesJson = Join-Path $PSScriptRoot "community_rules.json"
 $payloadDir = Join-Path $PSScriptRoot "Installer\Payload"
 if (-not (Test-Path $payloadDir)) {
@@ -38,14 +38,14 @@ function Compress-GzipFile([string]$srcPath, [string]$dstPath) {
 }
 
 Write-Host "[2/3] GZip 压缩内嵌安装包负载..." -ForegroundColor Cyan
-$gzExe = Join-Path $payloadDir "CleanGuard.exe.gz"
+$gzExe = Join-Path $payloadDir "DAFT_CLEAN.exe.gz"
 $gzRules = Join-Path $payloadDir "community_rules.json.gz"
 Compress-GzipFile $mainExe $gzExe
 Compress-GzipFile $rulesJson $gzRules
-Write-Host ("    CleanGuard.exe: {0:N1} KB -> {1:N1} KB (GZip)" -f ((Get-Item $mainExe).Length / 1KB), ((Get-Item $gzExe).Length / 1KB)) -ForegroundColor Gray
+Write-Host ("    DAFT CLEAN.exe: {0:N1} KB -> {1:N1} KB (GZip)" -f ((Get-Item $mainExe).Length / 1KB), ((Get-Item $gzExe).Length / 1KB)) -ForegroundColor Gray
 
 Write-Host "[3/3] 编译单文件安装程序 DAFT_CLEAN_Setup.exe..." -ForegroundColor Cyan
-$setupProj = Join-Path $PSScriptRoot "Installer\CleanGuardSetup.csproj"
+$setupProj = Join-Path $PSScriptRoot "Installer\DaftCleanSetup.csproj"
 & $msbuild $setupProj /p:Configuration=Release /v:minimal
 if ($LASTEXITCODE -ne 0) {
     throw "安装包编译失败，退出码: $LASTEXITCODE"

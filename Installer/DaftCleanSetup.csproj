@@ -63,8 +63,8 @@
     <Resource Include="..\Assets\app_icon.ico">
       <Link>Assets\app_icon.ico</Link>
     </Resource>
-    <EmbeddedResource Include="Payload\CleanGuard.exe.gz">
-      <LogicalName>CleanGuard.exe.gz</LogicalName>
+    <EmbeddedResource Include="Payload\DAFT_CLEAN.exe.gz">
+      <LogicalName>DAFT_CLEAN.exe.gz</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="Payload\community_rules.json.gz">
       <LogicalName>community_rules.json.gz</LogicalName>

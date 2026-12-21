@@ -7,7 +7,8 @@ obj/
 *.cache
 *.log
 
-# Keep root prebuilt CleanGuard.exe optional or distributed via GitHub Releases
+# Keep root prebuilt executables optional or distributed via GitHub Releases
+DAFT CLEAN.exe
 CleanGuard.exe
 Installer/Payload/
 dist/

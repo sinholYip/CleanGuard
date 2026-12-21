@@ -25,7 +25,7 @@ namespace CleanGuardSetup
         public const string UninstallRegKeyName = "DAFT_CLEAN";
         public const string UninstallRegSubPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallRegKeyName;
         public const string AutoStartTaskName = "DAFT_CLEAN_AutoStart";
-        public const string MainExeName = "CleanGuard.exe";
+        public const string MainExeName = "DAFT CLEAN.exe";
         public const string UninstallerExeName = "Uninstall.exe";
 
         public static string GetDefaultInstallDir()
@@ -86,8 +86,8 @@ namespace CleanGuardSetup
                 Report(onProgress, "正在创建安装目录...", 22);
                 Directory.CreateDirectory(targetDir);
 
-                Report(onProgress, "正在释放核心程序 CleanGuard.exe...", 42);
-                ExtractGzipResource("CleanGuard.exe.gz", mainExePath);
+                Report(onProgress, "正在释放核心程序 DAFT CLEAN.exe...", 42);
+                ExtractGzipResource("DAFT_CLEAN.exe.gz", mainExePath);
 
                 Report(onProgress, "正在释放 76 条分类弹窗规则库...", 56);
                 ExtractGzipResource("community_rules.json.gz", rulesPath);
@@ -233,22 +233,28 @@ namespace CleanGuardSetup
         {
             try
             {
-                Process[] procs = Process.GetProcessesByName("CleanGuard");
-                foreach (Process p in procs)
+                string[] procNames = new string[] { "DAFT CLEAN", "CleanGuard" };
+                bool stoppedAny = false;
+                foreach (string name in procNames)
                 {
-                    try
+                    Process[] procs = Process.GetProcessesByName(name);
+                    foreach (Process p in procs)
                     {
-                        p.CloseMainWindow();
-                        if (!p.WaitForExit(1500))
+                        stoppedAny = true;
+                        try
                         {
-                            p.Kill();
-                            p.WaitForExit(2000);
+                            p.CloseMainWindow();
+                            if (!p.WaitForExit(1500))
+                            {
+                                p.Kill();
+                                p.WaitForExit(2000);
+                            }
                         }
+                        catch { }
+                        finally { try { p.Dispose(); } catch { } }
                     }
-                    catch { }
-                    finally { try { p.Dispose(); } catch { } }
                 }
-                if (procs.Length > 0) Thread.Sleep(400);
+                if (stoppedAny) Thread.Sleep(400);
             }
             catch { }
         }

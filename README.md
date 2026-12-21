@@ -58,7 +58,7 @@
 
 ## 📦 下载与运行
 
-1. 前往 [**Releases 页面**](https://github.com/sinholYip/CleanGuard/releases) 直接下载单文件 `CleanGuard.exe` 双击运行即可（支持 Windows 10 / Windows 11 64 位，无需安装额外运行时）。
+1. 前往 [**Releases 页面**](https://github.com/sinholYip/CleanGuard/releases) 下载单文件安装包 `DAFT_CLEAN_Setup.exe` 或免安装单文件 `DAFT CLEAN.exe` 直接运行即可（支持 Windows 10 / Windows 11 64 位，无需安装额外运行时）。
 2. **全局快捷键**：
    - `Ctrl + Alt + B`：启动截图拦截弹窗
    - `Ctrl + Alt + M`：快速呼出 / 隐藏主界面
@@ -70,7 +70,11 @@
 本项目仅依赖 Windows 10 / 11 系统自带的 `.NET Framework 4.8`，无需安装额外第三方 NuGet 包：
 
 ```powershell
+# 仅编译免安装单文件主程序
 powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+# 一键编译主程序并打包单文件安装器
+powershell -ExecutionPolicy Bypass -File .\build_setup.ps1
 ```
 
-编译产物将自动生成至 `bin\Release\CleanGuard.exe` 并同步至项目根目录 `CleanGuard.exe`。
+主程序产物将生成至 `bin\Release\DAFT CLEAN.exe` 并同步至根目录 `DAFT CLEAN.exe`；单文件安装包输出至 `dist\DAFT_CLEAN_Setup.exe`。
