@@ -26,7 +26,7 @@ namespace CleanGuard.Services
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Font = new Font("Microsoft YaHei UI", 9F);
 
-            ToolStripMenuItem miOpen = new ToolStripMenuItem("打开清绒工具箱 (Ctrl+Alt+M)");
+            ToolStripMenuItem miOpen = new ToolStripMenuItem("打开 DAFT CLEAN (Ctrl+Alt+M)");
             miOpen.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
             miOpen.Click += delegate { if (OnOpenMain != null) OnOpenMain(); };
 
@@ -53,6 +53,9 @@ namespace CleanGuard.Services
             ToolStripMenuItem miNet = new ToolStripMenuItem("断网修复");
             miNet.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(3); };
 
+            ToolStripMenuItem miUninstall = new ToolStripMenuItem("软件卸载");
+            miUninstall.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(4); };
+
             ToolStripMenuItem miClearProxy = new ToolStripMenuItem("一键清除残留代理 (恢复直连)");
             miClearProxy.Click += delegate { if (OnQuickClearProxy != null) OnQuickClearProxy(); };
 
@@ -76,6 +79,7 @@ namespace CleanGuard.Services
             menu.Items.Add(miStartup);
             menu.Items.Add(miPopup);
             menu.Items.Add(miNet);
+            menu.Items.Add(miUninstall);
             menu.Items.Add(miClearProxy);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_miAutoStart);
@@ -89,7 +93,7 @@ namespace CleanGuard.Services
 
             _notifyIcon = new NotifyIcon();
             _notifyIcon.Icon = IconHelper.GetBrandIcon();
-            _notifyIcon.Text = "清绒工具箱 - 弹窗拦截与系统维护守护中";
+            _notifyIcon.Text = "DAFT CLEAN - 弹窗拦截与系统维护守护中";
             _notifyIcon.ContextMenuStrip = menu;
             _notifyIcon.Visible = true;
             _notifyIcon.DoubleClick += delegate { if (OnOpenMain != null) OnOpenMain(); };

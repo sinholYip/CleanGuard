@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -8,6 +9,8 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Windows.Threading;
@@ -32,18 +35,28 @@ namespace CleanGuard.Modules.PopupBlocker
             public List<PopupRule> rules { get; set; }
         }
 
+        public const string BuiltInRulesVersion = "2026.12.21.v2";
+
         private readonly string _rulesPath;
         private readonly string _recordsPath;
         private readonly string _statsPath;
         private readonly uint _selfPid;
+        private readonly Dictionary<string, Regex> _patternRegexCache = new Dictionary<string, Regex>(StringComparer.Ordinal);
 
         private IntPtr _winEventHookShow;
         private IntPtr _winEventHookLocation;
         private IntPtr _winEventHookName;
         private IntPtr _winEventHookForeground;
         private NativeMethods.WinEventDelegate _winEventDelegate;
-        private DispatcherTimer _sweepTimer;
+        private System.Threading.Timer _sweepTimer;
         private DispatcherTimer _saveDebounceTimer;
+        private readonly object _inspectLock = new object();
+        private readonly ConcurrentQueue<IntPtr> _pendingHwndQueue = new ConcurrentQueue<IntPtr>();
+        private readonly ConcurrentDictionary<long, byte> _pendingHwndSet = new ConcurrentDictionary<long, byte>();
+        private readonly AutoResetEvent _workerSignal = new AutoResetEvent(false);
+        private Thread _workerThread;
+        private volatile bool _disposed;
+        private int _sweepingFlag;
 
         private bool _rulesDirty;
         private bool _recordsDirty;
@@ -77,7 +90,7 @@ namespace CleanGuard.Modules.PopupBlocker
             "LockApp.exe", "Taskmgr.exe", "sihost.exe", "csrss.exe", "winlogon.exe",
             "consent.exe", "SystemSettings.exe", "ctfmon.exe", "Widgets.exe",
             "svchost.exe", "lsass.exe", "services.exe", "smss.exe", "wininit.exe",
-            "CleanGuard.exe"
+            "CleanGuard.exe", "DAFT CLEAN.exe"
         };
 
         // 禁止对系统/浏览器/IDE/通讯主程序启用强杀或 IFEO 源头禁启，防止误操作导致无法使用常用软件
@@ -86,7 +99,7 @@ namespace CleanGuard.Modules.PopupBlocker
             "explorer.exe", "dwm.exe", "svchost.exe", "csrss.exe", "winlogon.exe", "lsass.exe",
             "services.exe", "smss.exe", "wininit.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
             "conhost.exe", "Taskmgr.exe", "regedit.exe", "mmc.exe", "msiexec.exe", "rundll32.exe",
-            "systray.exe", "CleanGuard.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+            "systray.exe", "CleanGuard.exe", "DAFT CLEAN.exe", "chrome.exe", "msedge.exe", "firefox.exe",
             "WeChat.exe", "Weixin.exe", "QQ.exe", "Feishu.exe", "DingTalk.exe", "Code.exe",
             "devenv.exe", "wps.exe", "et.exe", "wpp.exe", "WINWORD.EXE", "EXCEL.EXE", "POWERPNT.EXE"
         };
@@ -133,13 +146,16 @@ namespace CleanGuard.Modules.PopupBlocker
                 NativeMethods.EVENT_SYSTEM_FOREGROUND, NativeMethods.EVENT_SYSTEM_FOREGROUND,
                 IntPtr.Zero, _winEventDelegate, 0, 0, flags);
 
-            // 2. 低耗兜底巡检（降低至 1.8 秒，结合 PID 缓存降低 90% 后台 CPU 开销）
-            _sweepTimer = new DispatcherTimer();
-            _sweepTimer.Interval = TimeSpan.FromMilliseconds(1800);
-            _sweepTimer.Tick += delegate { SweepVisibleWindows(); };
-            _sweepTimer.Start();
+            // 2. 启动后台独立巡检线程（彻底脱离 WPF UI 线程，避免 PrintWindow / 外部卡死窗口导致主界面未响应）
+            _workerThread = new Thread(WorkerLoop);
+            _workerThread.IsBackground = true;
+            _workerThread.Name = "DAFT_CLEAN_PopupWorker";
+            _workerThread.Start();
 
-            // 3. 5 秒延迟防抖合并写盘，杜绝高频弹窗时反复全量序列化 JSON
+            // 3. 低耗后台兜底巡检（每 2.0 秒在后台线程池触发，零 UI 线程阻塞）
+            _sweepTimer = new System.Threading.Timer(delegate { TriggerBackgroundSweep(); }, null, 2000, 2000);
+
+            // 4. 5 秒延迟防抖合并写盘，杜绝高频弹窗时反复全量序列化 JSON
             _saveDebounceTimer = new DispatcherTimer();
             _saveDebounceTimer.Interval = TimeSpan.FromSeconds(5);
             _saveDebounceTimer.Tick += delegate
@@ -149,11 +165,69 @@ namespace CleanGuard.Modules.PopupBlocker
             };
         }
 
+        private void TriggerBackgroundSweep()
+        {
+            if (_disposed || IsPickerActive) return;
+            if (!AppConfig.Current.AutoBlockPopups && !AppConfig.Current.RecordTransientWindows) return;
+            if (Interlocked.CompareExchange(ref _sweepingFlag, 1, 0) != 0) return;
+
+            try
+            {
+                SweepVisibleWindows();
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _sweepingFlag, 0);
+            }
+        }
+
+        private void EnqueueWindowInspection(IntPtr hwnd)
+        {
+            if (_disposed || hwnd == IntPtr.Zero) return;
+            long key = hwnd.ToInt64();
+            if (_pendingHwndSet.Count > 256) return;
+            if (_pendingHwndSet.TryAdd(key, 0))
+            {
+                _pendingHwndQueue.Enqueue(hwnd);
+                try { _workerSignal.Set(); } catch { }
+            }
+        }
+
+        private void WorkerLoop()
+        {
+            while (!_disposed)
+            {
+                try
+                {
+                    _workerSignal.WaitOne(500);
+                    if (_disposed) break;
+
+                    IntPtr hwnd;
+                    while (!_disposed && _pendingHwndQueue.TryDequeue(out hwnd))
+                    {
+                        byte dummy;
+                        _pendingHwndSet.TryRemove(hwnd.ToInt64(), out dummy);
+                        if (IsPickerActive) continue;
+                        try
+                        {
+                            lock (_inspectLock)
+                            {
+                                InspectAndProcessSingleWindow(hwnd);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+        }
+
         private void OnWinEventCallback(
             IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (hwnd == IntPtr.Zero || IsPickerActive) return;
+            if (hwnd == IntPtr.Zero || IsPickerActive || _disposed) return;
 
             if (eventType == NativeMethods.EVENT_SYSTEM_FOREGROUND)
             {
@@ -163,24 +237,21 @@ namespace CleanGuard.Modules.PopupBlocker
 
             if (idObject != NativeMethods.OBJID_WINDOW) return;
 
-            // 对高频 LOCATIONCHANGE / NAMECHANGE 按句柄节流（350ms 内不重复检测同一窗口）
+            // 对高频 LOCATIONCHANGE / NAMECHANGE 按句柄节流（450ms 内不重复入队）
             if (eventType == NativeMethods.EVENT_OBJECT_LOCATIONCHANGE ||
                 eventType == NativeMethods.EVENT_OBJECT_NAMECHANGE)
             {
                 long key = hwnd.ToInt64();
                 DateTime lastAt;
                 DateTime now = DateTime.UtcNow;
-                if (_winEventThrottle.TryGetValue(key, out lastAt) && (now - lastAt).TotalMilliseconds < 350)
+                if (_winEventThrottle.TryGetValue(key, out lastAt) && (now - lastAt).TotalMilliseconds < 450)
                     return;
                 if (_winEventThrottle.Count > 512) _winEventThrottle.Clear();
                 _winEventThrottle[key] = now;
             }
 
-            try
-            {
-                InspectAndProcessSingleWindow(hwnd);
-            }
-            catch { }
+            // 仅入队并立刻返回，彻底保证 WinEventHook 回调耗时 < 0.01ms，绝不卡死 WPF UI 线程
+            EnqueueWindowInspection(hwnd);
         }
 
         private void TrackLegitForegroundWindow(IntPtr hwnd)
@@ -250,7 +321,7 @@ namespace CleanGuard.Modules.PopupBlocker
 
         public void SweepVisibleWindows()
         {
-            if (IsPickerActive) return;
+            if (IsPickerActive || _disposed) return;
             if (!AppConfig.Current.AutoBlockPopups && !AppConfig.Current.RecordTransientWindows)
                 return;
 
@@ -258,7 +329,11 @@ namespace CleanGuard.Modules.PopupBlocker
             {
                 NativeMethods.EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
                 {
-                    InspectAndProcessSingleWindow(hWnd);
+                    if (_disposed || IsPickerActive) return false;
+                    lock (_inspectLock)
+                    {
+                        InspectAndProcessSingleWindow(hWnd);
+                    }
                     return true;
                 }, IntPtr.Zero);
             }
@@ -299,6 +374,7 @@ namespace CleanGuard.Modules.PopupBlocker
                 return;
 
             string title = NativeMethods.GetWindowTitle(hWnd);
+            long exStyle = NativeMethods.GetWindowLongValue(hWnd, NativeMethods.GWL_EXSTYLE);
             PopupScreenRegion region = ClassifyWindowRegion(rect);
 
             InspectedWindowInfo info = new InspectedWindowInfo
@@ -313,6 +389,8 @@ namespace CleanGuard.Modules.PopupBlocker
                 Top = rect.Top,
                 Width = rect.Width,
                 Height = rect.Height,
+                WindowStyle = style,
+                WindowExStyle = exStyle,
                 Region = region,
                 IsProtected = false,
                 IsElevated = pInfo.IsElevated
@@ -402,27 +480,40 @@ namespace CleanGuard.Modules.PopupBlocker
             {
                 if (!r.IsEnabled) continue;
 
-                if (!string.IsNullOrWhiteSpace(r.ProcessName) && r.ProcessName != "*")
-                {
-                    if (!string.Equals(r.ProcessName, info.ProcessName, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                }
+                bool hasProc = !string.IsNullOrWhiteSpace(r.ProcessName) && r.ProcessName.Trim() != "*";
+                bool hasPath = !string.IsNullOrWhiteSpace(r.PathKeyword);
+                bool hasClass = !string.IsNullOrWhiteSpace(r.ClassName);
+                bool hasTitle = !string.IsNullOrWhiteSpace(r.TitleKeyword);
 
-                if (!string.IsNullOrWhiteSpace(r.ClassName))
-                {
-                    if (info.ClassName == null ||
-                        info.ClassName.IndexOf(r.ClassName, StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                }
+                // 安全保护：必须至少指定一个有效锚点特征，避免空规则误杀全局窗口
+                if (!hasProc && !hasPath && !hasClass && !hasTitle)
+                    continue;
 
-                if (!string.IsNullOrWhiteSpace(r.TitleKeyword))
-                {
-                    if (string.IsNullOrWhiteSpace(info.Title) ||
-                        info.Title.IndexOf(r.TitleKeyword, StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                }
+                if (hasProc && !MatchFlexiblePattern(info.ProcessName, r.ProcessName, true))
+                    continue;
+
+                if (hasPath && !MatchFlexiblePattern(info.ExecutablePath, r.PathKeyword, false))
+                    continue;
+
+                if (hasClass && !MatchFlexiblePattern(info.ClassName, r.ClassName, false))
+                    continue;
+
+                if (hasTitle && !MatchFlexiblePattern(info.Title, r.TitleKeyword, false))
+                    continue;
+
+                // 防误杀标题排除词：一旦命中排除词立即放行
+                if (!string.IsNullOrWhiteSpace(r.ExcludeTitleKeyword) &&
+                    !string.IsNullOrWhiteSpace(info.Title) &&
+                    MatchFlexiblePattern(info.Title, r.ExcludeTitleKeyword, false))
+                    continue;
 
                 if (r.Region != PopupScreenRegion.Any && r.Region != info.Region)
+                    continue;
+
+                if (r.MinWidth > 0 && info.Width < r.MinWidth)
+                    continue;
+
+                if (r.MinHeight > 0 && info.Height < r.MinHeight)
                     continue;
 
                 if (r.MaxWidth > 0 && info.Width > r.MaxWidth)
@@ -431,14 +522,141 @@ namespace CleanGuard.Modules.PopupBlocker
                 if (r.MaxHeight > 0 && info.Height > r.MaxHeight)
                     continue;
 
-                if (string.IsNullOrWhiteSpace(r.ProcessName) &&
-                    string.IsNullOrWhiteSpace(r.ClassName) &&
-                    string.IsNullOrWhiteSpace(r.TitleKeyword))
+                if (r.RequirePopupStyle && !HasPopupWindowTraits(info))
                     continue;
 
                 return r;
             }
             return null;
+        }
+
+        private static bool HasPopupWindowTraits(InspectedWindowInfo info)
+        {
+            if (info.Hwnd != IntPtr.Zero && NativeMethods.IsZoomed(info.Hwnd))
+                return false;
+
+            bool isPopup = (info.WindowStyle & NativeMethods.WS_POPUP) != 0;
+            bool isTopmost = (info.WindowExStyle & NativeMethods.WS_EX_TOPMOST) != 0;
+            bool isToolWin = (info.WindowExStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0;
+            bool noMaxBox = (info.WindowStyle & NativeMethods.WS_MAXIMIZEBOX) == 0;
+
+            return isPopup || isTopmost || isToolWin || noMaxBox;
+        }
+
+        /// <summary>
+        /// 高级弹性特征匹配器：支持 | 多关键词 OR、* / ? 通配符、regex: 正则表达式与 [EMPTY] 空标题匹配
+        /// </summary>
+        private bool MatchFlexiblePattern(string input, string pattern, bool exactByDefault)
+        {
+            if (string.IsNullOrWhiteSpace(pattern)) return true;
+            string p = pattern.Trim();
+            string text = input ?? string.Empty;
+
+            // 1. 正则模式：regex:<pattern>
+            if (p.StartsWith("regex:", StringComparison.OrdinalIgnoreCase))
+            {
+                string expr = p.Substring(6).Trim();
+                if (string.IsNullOrEmpty(expr)) return false;
+                Regex rx = GetOrCompileCachedRegex("R:" + expr, expr);
+                if (rx == null) return false;
+                try { return rx.IsMatch(text); }
+                catch { return false; }
+            }
+
+            // 2. 多分支 OR 匹配（使用 | 分隔）
+            string[] branches = p.Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < branches.Length; i++)
+            {
+                string b = branches[i].Trim();
+                if (b.Length == 0) continue;
+
+                // 特殊标记 [EMPTY]：精准匹配无标题窗口
+                if (string.Equals(b, "[EMPTY]", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (string.IsNullOrWhiteSpace(text)) return true;
+                    continue;
+                }
+
+                if (b == "*")
+                    return true;
+
+                // 包含 * 或 ? 通配符
+                if (b.IndexOf('*') >= 0 || b.IndexOf('?') >= 0)
+                {
+                    string escaped = Regex.Escape(b).Replace(@"\*", ".*").Replace(@"\?", ".");
+                    string regexExpr = exactByDefault ? ("^" + escaped + "$") : escaped;
+                    Regex rx = GetOrCompileCachedRegex((exactByDefault ? "WE:" : "WS:") + b, regexExpr);
+                    if (rx != null)
+                    {
+                        try
+                        {
+                            if (rx.IsMatch(text)) return true;
+                        }
+                        catch { }
+                    }
+                    continue;
+                }
+
+                if (exactByDefault)
+                {
+                    if (string.Equals(text, b, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                else
+                {
+                    if (text.IndexOf(b, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private Regex GetOrCompileCachedRegex(string cacheKey, string expr)
+        {
+            Regex cached;
+            if (_patternRegexCache.TryGetValue(cacheKey, out cached))
+                return cached;
+
+            if (_patternRegexCache.Count > 512)
+                _patternRegexCache.Clear();
+
+            try
+            {
+                Regex rx = new Regex(expr, RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromMilliseconds(50));
+                _patternRegexCache[cacheKey] = rx;
+                return rx;
+            }
+            catch
+            {
+                _patternRegexCache[cacheKey] = null;
+                return null;
+            }
+        }
+
+        public static string SerializeSingleRuleJson(PopupRule rule)
+        {
+            if (rule == null) return string.Empty;
+            Dictionary<string, object> clean = new Dictionary<string, object>();
+            clean["Name"] = rule.Name ?? "";
+            clean["GroupName"] = string.IsNullOrWhiteSpace(rule.GroupName) ? "社区规则" : rule.GroupName;
+            clean["ProcessName"] = rule.ProcessName ?? "";
+            if (!string.IsNullOrWhiteSpace(rule.PathKeyword)) clean["PathKeyword"] = rule.PathKeyword;
+            clean["ClassName"] = rule.ClassName ?? "";
+            clean["TitleKeyword"] = rule.TitleKeyword ?? "";
+            if (!string.IsNullOrWhiteSpace(rule.ExcludeTitleKeyword)) clean["ExcludeTitleKeyword"] = rule.ExcludeTitleKeyword;
+            clean["Region"] = (int)rule.Region;
+            if (rule.MinWidth > 0) clean["MinWidth"] = rule.MinWidth;
+            if (rule.MinHeight > 0) clean["MinHeight"] = rule.MinHeight;
+            clean["MaxWidth"] = rule.MaxWidth;
+            clean["MaxHeight"] = rule.MaxHeight;
+            if (rule.RequirePopupStyle) clean["RequirePopupStyle"] = true;
+            clean["Action"] = (int)(rule.Action == PopupBlockAction.IfeoBlock ? PopupBlockAction.CloseWindow : rule.Action);
+            clean["IsBuiltIn"] = true;
+            clean["IsEnabled"] = true;
+
+            JavaScriptSerializer ser = new JavaScriptSerializer();
+            return ser.Serialize(clean);
         }
 
         public bool ExecuteIntercept(IntPtr hWnd, InspectedWindowInfo info, PopupRule rule)
@@ -521,6 +739,7 @@ namespace CleanGuard.Modules.PopupBlocker
                 Region = info.Region,
                 SnapshotPath = snapPath,
                 WasBlocked = true,
+                MatchedRuleId = rule.Id,
                 MatchedRuleName = rule.Name
             };
 
@@ -743,7 +962,7 @@ namespace CleanGuard.Modules.PopupBlocker
                 using (WebClient wc = new WebClient())
                 {
                     wc.Encoding = Encoding.UTF8;
-                    wc.Headers.Add("User-Agent", "CleanGuard-RuleUpdater/2.0");
+                    wc.Headers.Add("User-Agent", "DAFTCLEAN-RuleUpdater/2.0");
                     string json = wc.DownloadString(url.Trim());
                     return MergeRulesFromJson(json, "社区规则", out added, out updated, out message);
                 }
@@ -797,7 +1016,9 @@ namespace CleanGuard.Modules.PopupBlocker
             foreach (PopupRule inc in incoming)
             {
                 if (inc == null) continue;
-                if (string.IsNullOrWhiteSpace(inc.ProcessName) &&
+                bool hasProc = !string.IsNullOrWhiteSpace(inc.ProcessName) && inc.ProcessName.Trim() != "*";
+                if (!hasProc &&
+                    string.IsNullOrWhiteSpace(inc.PathKeyword) &&
                     string.IsNullOrWhiteSpace(inc.ClassName) &&
                     string.IsNullOrWhiteSpace(inc.TitleKeyword))
                     continue;
@@ -808,8 +1029,10 @@ namespace CleanGuard.Modules.PopupBlocker
 
                 PopupRule existing = Rules.FirstOrDefault(r =>
                     string.Equals(r.ProcessName ?? "", inc.ProcessName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(r.PathKeyword ?? "", inc.PathKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(r.ClassName ?? "", inc.ClassName ?? "", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase));
+                    string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
+                    r.Region == inc.Region);
 
                 if (existing == null)
                 {
@@ -820,12 +1043,16 @@ namespace CleanGuard.Modules.PopupBlocker
                     Rules.Add(inc);
                     added++;
                 }
-                else if (existing.IsBuiltIn && !string.IsNullOrWhiteSpace(inc.Name) && existing.Name != inc.Name)
+                else if (existing.IsBuiltIn)
                 {
-                    existing.Name = inc.Name;
-                    if (inc.MaxWidth > 0) existing.MaxWidth = inc.MaxWidth;
-                    if (inc.MaxHeight > 0) existing.MaxHeight = inc.MaxHeight;
-                    updated++;
+                    bool changed = false;
+                    if (!string.IsNullOrWhiteSpace(inc.Name) && existing.Name != inc.Name) { existing.Name = inc.Name; changed = true; }
+                    if (!string.IsNullOrWhiteSpace(inc.GroupName) && existing.GroupName != inc.GroupName) { existing.GroupName = inc.GroupName; changed = true; }
+                    if (!string.IsNullOrWhiteSpace(inc.ExcludeTitleKeyword) && existing.ExcludeTitleKeyword != inc.ExcludeTitleKeyword) { existing.ExcludeTitleKeyword = inc.ExcludeTitleKeyword; changed = true; }
+                    if (inc.MaxWidth > 0 && existing.MaxWidth != inc.MaxWidth) { existing.MaxWidth = inc.MaxWidth; changed = true; }
+                    if (inc.MaxHeight > 0 && existing.MaxHeight != inc.MaxHeight) { existing.MaxHeight = inc.MaxHeight; changed = true; }
+                    if (inc.RequirePopupStyle != existing.RequirePopupStyle) { existing.RequirePopupStyle = inc.RequirePopupStyle; changed = true; }
+                    if (changed) updated++;
                 }
             }
 
@@ -836,6 +1063,115 @@ namespace CleanGuard.Modules.PopupBlocker
             return true;
         }
 
+        private static readonly string[] HeuristicAdTitleKeywords = new string[]
+        {
+            "热点", "资讯", "推荐", "特惠", "福利", "抽奖", "红包", "抢购",
+            "今日看点", "迷你首页", "迷你版", "限时", "会员", "促销", "精选", "画报", "热播"
+        };
+
+        private static readonly string[] HeuristicSafeTitleKeywords = new string[]
+        {
+            "设置", "选项", "登录", "注册", "保存", "另存为", "打开", "属性",
+            "打印", "错误", "警告", "确认", "卸载", "安装", "更新进度"
+        };
+
+        private static readonly string[] HeuristicAdProcTokens = new string[]
+        {
+            "minipage", "adpop", "daypop", "newspop", "sohunews", "sgnews",
+            "toast", "promo", "bulletin", "wpsnotify", "wpscenter", "stormpop"
+        };
+
+        private int EvaluateHeuristicScore(IntPtr hWnd, long style, long exStyle, InspectedWindowInfo info, out string tags)
+        {
+            tags = string.Empty;
+            if (NativeMethods.IsZoomed(hWnd)) return 0;
+            if (info.Width > 860 || info.Height > 660) return 0;
+
+            int score = 0;
+            List<string> tagList = new List<string>();
+
+            bool isTopmost = (exStyle & NativeMethods.WS_EX_TOPMOST) != 0;
+            bool isToolWin = (exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0;
+            bool isPopupStyle = (style & NativeMethods.WS_POPUP) != 0;
+            bool noMaxBox = (style & NativeMethods.WS_MAXIMIZEBOX) == 0;
+
+            if (info.Region == PopupScreenRegion.RightBottom)
+            {
+                score += 30;
+                tagList.Add("右下角");
+            }
+            else if (info.Region == PopupScreenRegion.RightTop)
+            {
+                score += 20;
+                tagList.Add("右上角");
+            }
+
+            if (isTopmost)
+            {
+                score += 20;
+                tagList.Add("置顶");
+            }
+            if (isToolWin)
+            {
+                score += 15;
+                tagList.Add("隐藏任务栏");
+            }
+            if (isPopupStyle && noMaxBox)
+            {
+                score += 15;
+                tagList.Add("弹窗样式");
+            }
+            if (info.Width >= 200 && info.Width <= 680 && info.Height >= 140 && info.Height <= 540)
+            {
+                score += 10;
+            }
+
+            string title = info.Title ?? "";
+            if (!string.IsNullOrWhiteSpace(title))
+            {
+                bool hasSafeWord = false;
+                for (int i = 0; i < HeuristicSafeTitleKeywords.Length; i++)
+                {
+                    if (title.IndexOf(HeuristicSafeTitleKeywords[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hasSafeWord = true;
+                        break;
+                    }
+                }
+                if (hasSafeWord)
+                {
+                    score = Math.Max(0, score - 35);
+                }
+                else
+                {
+                    for (int i = 0; i < HeuristicAdTitleKeywords.Length; i++)
+                    {
+                        if (title.IndexOf(HeuristicAdTitleKeywords[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            score += 25;
+                            tagList.Add("含推广词");
+                            break;
+                        }
+                    }
+                }
+            }
+
+            string procAndPath = ((info.ProcessName ?? "") + " " + (info.ExecutablePath ?? "")).ToLowerInvariant();
+            for (int i = 0; i < HeuristicAdProcTokens.Length; i++)
+            {
+                if (procAndPath.Contains(HeuristicAdProcTokens[i]))
+                {
+                    score += 20;
+                    tagList.Add("疑似推送子进程");
+                    break;
+                }
+            }
+
+            if (score > 100) score = 100;
+            tags = string.Join("·", tagList.ToArray());
+            return score;
+        }
+
         private bool LooksLikePopupCandidate(IntPtr hWnd, long style, InspectedWindowInfo info)
         {
             if (NativeMethods.IsZoomed(hWnd)) return false;
@@ -843,10 +1179,21 @@ namespace CleanGuard.Modules.PopupBlocker
             if (info.Width > 780 || info.Height > 620)
                 return false;
 
-            long exStyle = NativeMethods.GetWindowLongValue(hWnd, NativeMethods.GWL_EXSTYLE);
+            long exStyle = info.WindowExStyle != 0
+                ? info.WindowExStyle
+                : NativeMethods.GetWindowLongValue(hWnd, NativeMethods.GWL_EXSTYLE);
+
+            string hTags;
+            int score = EvaluateHeuristicScore(hWnd, style, exStyle, info, out hTags);
+            info.SuspicionScore = score;
+            info.HeuristicTags = hTags;
+
             bool isTopmost = (exStyle & NativeMethods.WS_EX_TOPMOST) != 0;
             bool isToolWin = (exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0;
             bool isPopupStyle = (style & NativeMethods.WS_POPUP) != 0;
+
+            if (score >= 45)
+                return true;
 
             if (info.Region == PopupScreenRegion.RightBottom || info.Region == PopupScreenRegion.RightTop)
                 return true;
@@ -874,7 +1221,9 @@ namespace CleanGuard.Modules.PopupBlocker
                 Region = info.Region,
                 SnapshotPath = snap,
                 WasBlocked = false,
-                MatchedRuleName = ""
+                MatchedRuleName = "",
+                SuspicionScore = info.SuspicionScore,
+                HeuristicTags = info.HeuristicTags ?? ""
             };
 
             WindowRecords.Insert(0, rec);
@@ -1014,12 +1363,50 @@ namespace CleanGuard.Modules.PopupBlocker
             return PopupScreenRegion.Center;
         }
 
+        public bool DisableRuleByIdOrName(string ruleId, string ruleName, out PopupRule foundRule)
+        {
+            foundRule = null;
+            if (!string.IsNullOrWhiteSpace(ruleId))
+                foundRule = Rules.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+            if (foundRule == null && !string.IsNullOrWhiteSpace(ruleName))
+                foundRule = Rules.FirstOrDefault(r => string.Equals(r.Name, ruleName, StringComparison.OrdinalIgnoreCase));
+            if (foundRule == null) return false;
+
+            foundRule.IsEnabled = false;
+            if (foundRule.Action == PopupBlockAction.IfeoBlock && PrivilegeHelper.IsAdministrator())
+            {
+                string ignore;
+                ApplyIfeoBlock(foundRule.ProcessName, false, out ignore);
+            }
+            SaveRulesNow();
+            return true;
+        }
+
+        public List<PopupRule> GetRulesSnapshot()
+        {
+            lock (_inspectLock)
+            {
+                return Rules != null ? new List<PopupRule>(Rules) : new List<PopupRule>();
+            }
+        }
+
+        public List<PopupWindowRecord> GetRecordsSnapshot()
+        {
+            lock (_inspectLock)
+            {
+                return WindowRecords != null ? new List<PopupWindowRecord>(WindowRecords) : new List<PopupWindowRecord>();
+            }
+        }
+
         public void AddOrUpdateRule(PopupRule rule)
         {
-            PopupRule existing = Rules.FirstOrDefault(x => x.Id == rule.Id);
-            if (existing == null)
+            lock (_inspectLock)
             {
-                Rules.Insert(0, rule);
+                PopupRule existing = Rules.FirstOrDefault(x => x.Id == rule.Id);
+                if (existing == null)
+                {
+                    Rules.Insert(0, rule);
+                }
             }
             SaveRulesNow();
         }
@@ -1032,7 +1419,10 @@ namespace CleanGuard.Modules.PopupBlocker
                 string ignore;
                 ApplyIfeoBlock(rule.ProcessName, false, out ignore);
             }
-            Rules.Remove(rule);
+            lock (_inspectLock)
+            {
+                Rules.Remove(rule);
+            }
             SaveRulesNow();
         }
 
@@ -1114,13 +1504,45 @@ namespace CleanGuard.Modules.PopupBlocker
             Rules = AppConfig.LoadJson<List<PopupRule>>(_rulesPath);
             if (Rules == null || Rules.Count == 0)
             {
-                Rules = BuildDefaultHuorongStyleRules();
+                Rules = BuildDefaultBuiltInRules();
+                AppConfig.Current.AppliedBuiltInRuleVersion = BuiltInRulesVersion;
+                AppConfig.SaveSettings();
                 SaveRulesNow();
+            }
+            else if (!string.Equals(AppConfig.Current.AppliedBuiltInRuleVersion, BuiltInRulesVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                // 增量同步新版扩充的内置规则，不覆盖用户已自定义或关闭的旧规则
+                MergeBuiltInUpgrades();
+                AppConfig.Current.AppliedBuiltInRuleVersion = BuiltInRulesVersion;
+                AppConfig.SaveSettings();
             }
 
             WindowRecords = AppConfig.LoadJson<List<PopupWindowRecord>>(_recordsPath) ?? new List<PopupWindowRecord>();
             PopupStatsDto stats = AppConfig.LoadJson<PopupStatsDto>(_statsPath);
             TotalBlockedCount = stats != null ? stats.TotalBlockedCount : Rules.Sum(r => r.BlockCount);
+        }
+
+        private void MergeBuiltInUpgrades()
+        {
+            List<PopupRule> builtIns = BuildDefaultBuiltInRules();
+            bool anyChanged = false;
+            foreach (PopupRule inc in builtIns)
+            {
+                PopupRule existing = Rules.FirstOrDefault(r =>
+                    string.Equals(r.Name ?? "", inc.Name ?? "", StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(r.ProcessName ?? "", inc.ProcessName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(r.PathKeyword ?? "", inc.PathKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(r.ClassName ?? "", inc.ClassName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
+                     r.Region == inc.Region));
+
+                if (existing == null)
+                {
+                    Rules.Add(inc);
+                    anyChanged = true;
+                }
+            }
+            if (anyChanged) SaveRulesNow();
         }
 
         private void ScheduleDebouncedSave(bool rules, bool records, bool stats)
@@ -1131,8 +1553,18 @@ namespace CleanGuard.Modules.PopupBlocker
 
             if (_saveDebounceTimer != null)
             {
-                _saveDebounceTimer.Stop();
-                _saveDebounceTimer.Start();
+                try
+                {
+                    _saveDebounceTimer.Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        if (_saveDebounceTimer != null)
+                        {
+                            _saveDebounceTimer.Stop();
+                            _saveDebounceTimer.Start();
+                        }
+                    }));
+                }
+                catch { }
             }
             else
             {
@@ -1145,12 +1577,12 @@ namespace CleanGuard.Modules.PopupBlocker
             if (_rulesDirty)
             {
                 _rulesDirty = false;
-                AppConfig.SaveJson(_rulesPath, Rules);
+                AppConfig.SaveJson(_rulesPath, GetRulesSnapshot());
             }
             if (_recordsDirty)
             {
                 _recordsDirty = false;
-                AppConfig.SaveJson(_recordsPath, WindowRecords);
+                AppConfig.SaveJson(_recordsPath, GetRecordsSnapshot());
             }
             if (_statsDirty)
             {
@@ -1167,7 +1599,7 @@ namespace CleanGuard.Modules.PopupBlocker
         private void SaveRulesNow()
         {
             _rulesDirty = false;
-            AppConfig.SaveJson(_rulesPath, Rules);
+            AppConfig.SaveJson(_rulesPath, GetRulesSnapshot());
         }
 
         public void SaveRecords()
@@ -1178,7 +1610,7 @@ namespace CleanGuard.Modules.PopupBlocker
         private void SaveRecordsNow()
         {
             _recordsDirty = false;
-            AppConfig.SaveJson(_recordsPath, WindowRecords);
+            AppConfig.SaveJson(_recordsPath, GetRecordsSnapshot());
         }
 
         public void SaveAll()
@@ -1189,48 +1621,130 @@ namespace CleanGuard.Modules.PopupBlocker
             FlushPendingSaves();
         }
 
-        private static List<PopupRule> BuildDefaultHuorongStyleRules()
+        private static List<PopupRule> BuildDefaultBuiltInRules()
         {
+            const string SafeExclude = "设置|登录|注册|保存|另存为|打印|退出|确认|下载管理|选项";
             List<PopupRule> list = new List<PopupRule>();
 
-            list.Add(CreateBuiltIn("WPS 热点及广告资讯弹窗", "wpscenter.exe", "", "", PopupScreenRegion.RightBottom, 680, 520));
-            list.Add(CreateBuiltIn("WPS 迷你推荐弹窗", "wps.exe", "", "WPS热点", PopupScreenRegion.Any, 800, 620));
-            list.Add(CreateBuiltIn("WPS 稻壳特权促销弹窗", "ksolaunch.exe", "", "特权", PopupScreenRegion.RightBottom, 650, 500));
-            list.Add(CreateBuiltIn("腾讯网迷你资讯弹窗", "QQMiniDL.exe", "", "", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("腾讯迷你版今日热点", "QQ.exe", "TXGuiFoundation", "腾讯网迷你版", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("搜狗输入法资讯广告弹窗", "SohuNews.exe", "", "", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("搜狗输入法右下角推荐弹窗", "SGTool.exe", "", "今日推荐", PopupScreenRegion.RightBottom, 600, 480));
-            list.Add(CreateBuiltIn("鲁大师迷你资讯与广告窗", "LdsLite.exe", "", "迷你", PopupScreenRegion.Any, 820, 620));
-            list.Add(CreateBuiltIn("鲁大师右下角勋章/热点弹窗", "ComputerZ_CN.exe", "", "", PopupScreenRegion.RightBottom, 560, 420));
-            list.Add(CreateBuiltIn("2345 迷你资讯页弹窗", "2345MiniPage.exe", "", "", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("好压 (2345) 今日热点弹窗", "HaoZipMiniPage.exe", "", "", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("驱动精灵资讯推荐弹窗", "dgmini.exe", "", "", PopupScreenRegion.Any, 850, 650));
-            list.Add(CreateBuiltIn("驱动人生右下角促销弹窗", "DriveTheLife.exe", "", "推荐", PopupScreenRegion.RightBottom, 600, 460));
-            list.Add(CreateBuiltIn("迅雷精选资讯右下弹窗", "Thunder.exe", "", "精选", PopupScreenRegion.RightBottom, 600, 460));
-            list.Add(CreateBuiltIn("百度网盘右下角促销浮窗", "BaiduNetdisk.exe", "", "特惠", PopupScreenRegion.RightBottom, 560, 450));
-            list.Add(CreateBuiltIn("爱奇艺桌面今日推荐弹窗", "QyClient.exe", "", "今日推荐", PopupScreenRegion.RightBottom, 640, 480));
-            list.Add(CreateBuiltIn("优酷客户端热点推荐弹窗", "YoukuDesktop.exe", "", "推荐", PopupScreenRegion.RightBottom, 640, 480));
-            list.Add(CreateBuiltIn("酷狗音乐右下角推荐弹窗", "KuGou.exe", "", "今日推荐", PopupScreenRegion.RightBottom, 580, 450));
-            list.Add(CreateBuiltIn("QQ音乐右下角精选弹窗", "QQMusic.exe", "", "精选推荐", PopupScreenRegion.RightBottom, 580, 450));
-            list.Add(CreateBuiltIn("暴风影音迷你资讯弹窗", "StormPop.exe", "", "", PopupScreenRegion.Any, 850, 650));
+            // 1. 办公文档
+            list.Add(CreateRule("办公文档", "WPS 热点及中心资讯弹窗", "wpscenter.exe", "", "", "", SafeExclude, PopupScreenRegion.RightBottom, 680, 520, true));
+            list.Add(CreateRule("办公文档", "WPS 桌面通知助手广告窗", "wpsnotify.exe", "", "", "", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("办公文档", "WPS 主程序热点与会员推广", "wps.exe|et.exe|wpp.exe", "", "", "WPS热点|稻壳|特权|超级会员|限时特惠|抽奖|福利", SafeExclude, PopupScreenRegion.Any, 820, 620, true));
+            list.Add(CreateRule("办公文档", "WPS 稻壳特权促销浮窗", "ksolaunch.exe", "", "", "特权|推荐|热点|会员|促销", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("办公文档", "福昕 PDF 促销与升级推广", "FoxitPDFReader.exe|FoxitReader.exe|FoxitPhantomPDF.exe", "", "", "特惠|促销|会员|福利|升级专业版|限时", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("办公文档", "CAJViewer 知网资讯推广窗", "CAJViewer*.exe", "", "", "推荐|热点|资讯|活动|特惠", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("办公文档", "XMind / 亿图脑图促销浮窗", "XMind.exe|MindMaster.exe|EdrawMax.exe", "", "", "特惠|优惠|会员|限时|活动|升级", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("办公文档", "网易有道词典精选与课程浮窗", "YoudaoDict.exe|DictMini*.exe", "", "", "热点|资讯|精选|推荐|会员|课程|特惠", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("办公文档", "金山词霸每日资讯与推广窗", "PowerWord.exe|cbmini*.exe", "", "", "热点|资讯|推荐|特惠|会员", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("办公文档", "钉钉桌面活动推广小窗", "DingTalk.exe", "", "", "福利|大促|特惠|精选推荐|活动", SafeExclude, PopupScreenRegion.RightBottom, 600, 480, true));
+
+            // 2. 输入法
+            list.Add(CreateRule("输入法", "搜狗输入法微门户资讯弹窗", "SohuNews.exe|SGNews.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("输入法", "搜狗输入法右下角推荐弹窗", "SGTool.exe", "", "", "今日推荐|热点|资讯|精选|特惠", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("输入法", "搜狗壁纸与皮肤推荐浮窗", "SogouCloud.exe|SGDownload.exe", "", "", "", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("输入法", "百度输入法热点与皮肤推荐", "BaiduIME*.exe|BaiduPinyin*.exe", "", "", "热点|资讯|推荐|皮肤|精选|福利", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("输入法", "讯飞输入法资讯推广弹窗", "iFlyIME*.exe|iFlyPop*.exe|iFlyVoice*.exe", "", "", "热点|资讯|推荐|精选|活动|福利", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("输入法", "2345 王牌输入法热点弹窗", "2345Pinyin*.exe|2345IME*.exe", "", "", "热点|资讯|推荐|迷你", SafeExclude, PopupScreenRegion.Any, 820, 640, true));
+            list.Add(CreateRule("输入法", "QQ 拼音/五笔推荐浮窗", "QQPY*.exe|QQWB*.exe", "", "", "热点|推荐|精选|活动", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+
+            // 3. 通讯社交
+            list.Add(CreateRule("通讯社交", "腾讯网迷你资讯下载与弹窗", "QQMiniDL.exe|QQMicro*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("通讯社交", "QQ 腾讯网迷你版今日热点", "QQ.exe|QQScLauncher.exe", "", "TXGuiFoundation", "腾讯网迷你版|今日热点|QQ精选", SafeExclude, PopupScreenRegion.Any, 860, 660, true));
+            list.Add(CreateRule("通讯社交", "阿里旺旺/千牛 促销资讯浮窗", "AliIM.exe|AliWorkbench.exe", "", "", "今日焦点|精选|推荐|特惠|大促|活动", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("通讯社交", "抖音桌面端热点直播推送", "Douyin.exe", "", "", "热点|推荐|直播|精选|福利", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 4. 影音娱乐
+            list.Add(CreateRule("影音娱乐", "爱奇艺桌面今日推荐弹窗", "QyClient.exe", "", "", "今日推荐|热播|会员|特惠|福利|热点", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("影音娱乐", "爱奇艺迷你资讯助手", "QyFragment.exe|QyMini*.exe", "", "", "", SafeExclude, PopupScreenRegion.RightBottom, 680, 520, true));
+            list.Add(CreateRule("影音娱乐", "腾讯视频热播与会员推荐", "QQLive.exe|QQLiveMini*.exe", "", "", "推荐|热播|会员|特惠|精选|福利", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("影音娱乐", "优酷客户端热点与推荐弹窗", "YoukuDesktop.exe|YoukuMediaCenter.exe|YoukuMini*.exe", "", "", "推荐|热播|会员|热点|特惠", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("影音娱乐", "芒果 TV 右下角热点推荐", "MGTV.exe|MGTVMini*.exe", "", "", "推荐|热点|会员|特惠|热播", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("影音娱乐", "哔哩哔哩桌面端推广浮窗", "bilibili.exe", "", "", "活动|大会员|特惠|推荐|热播", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("影音娱乐", "搜狐视频资讯推荐浮窗", "SHPlayer.exe|SohuVA*.exe", "", "", "热点|推荐|热播|迷你", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("影音娱乐", "暴风影音迷你资讯弹窗", "StormPop.exe|StormMini*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("影音娱乐", "迅雷影音推送弹窗", "XMP.exe|XMPMini*.exe", "", "", "推荐|热播|热点|会员|精选", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("影音娱乐", "酷狗音乐右下角推荐弹窗", "KuGou.exe|KGService.exe|KGMini*.exe", "", "", "今日推荐|热点|精选|会员|特惠|直播", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("影音娱乐", "QQ 音乐精选与绿钻推广", "QQMusic.exe", "", "", "精选推荐|绿钻|会员|特惠|热点|活动", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("影音娱乐", "网易云音乐黑胶推广弹窗", "cloudmusic.exe", "", "", "推荐|黑胶|会员|特惠|活动|福利", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("影音娱乐", "酷我音乐右下角资讯弹窗", "KwMusic.exe|KwMini*.exe", "", "", "推荐|热点|精选|会员|直播", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("影音娱乐", "千千/咪咕音乐精选推送", "TTPlayer.exe|MiguMusic.exe", "", "", "推荐|热点|会员|精选", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("影音娱乐", "YY/虎牙/斗鱼 直播推送弹窗", "YY.exe|HuyaClient.exe|DouyuLive.exe", "", "", "热门直播|推荐|热点|福利|开播", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 5. 下载网盘
+            list.Add(CreateRule("下载网盘", "迅雷精选资讯与会员浮窗", "Thunder.exe|ThunderPlatform.exe|Xunlei.exe|XLGameBox*.exe", "", "", "精选|热点|会员|特惠|福利|迷你|资讯", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("下载网盘", "百度网盘会员与促销浮窗", "BaiduNetdisk.exe|BaiduNetdiskRender.exe", "", "", "特惠|会员|限时|福利|活动|超级会员|促销|抽奖", SafeExclude, PopupScreenRegion.RightBottom, 620, 500, true));
+            list.Add(CreateRule("下载网盘", "阿里云盘/夸克网盘 促销浮窗", "aDrive.exe|QuarkCloudDrive.exe", "", "", "会员|特惠|扩容|福利|限时|活动", SafeExclude, PopupScreenRegion.RightBottom, 620, 500, true));
+            list.Add(CreateRule("下载网盘", "115 客户端 VIP 推广弹窗", "115*.exe", "", "", "VIP|会员|特惠|活动|推荐", SafeExclude, PopupScreenRegion.RightBottom, 620, 500, true));
+
+            // 6. 压缩看图
+            list.Add(CreateRule("压缩看图", "2345 迷你资讯页弹窗", "2345MiniPage.exe|2345News*.exe|2345Pop*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("压缩看图", "好压 (2345) 今日热点弹窗", "HaoZipMiniPage.exe|HaoZipNews*.exe|HaoZipPop*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("压缩看图", "2345 看图王右下角热点弹窗", "2345PicViewer.exe|2345PicMini*.exe", "", "", "热点|资讯|推荐|迷你|精选", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("压缩看图", "2345 全家桶同目录资讯浮窗", "*", @"\2345Soft\|\2345Explorer\|\HaoZip\", "", "热点|资讯|推荐|精选|迷你|新闻", SafeExclude, PopupScreenRegion.RightBottom, 700, 560, true));
+            list.Add(CreateRule("压缩看图", "快压广告资讯弹窗", "KZipMiniPage.exe|KZipPop*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("压缩看图", "360 压缩推广与热点弹窗", "360Zip*.exe", "", "", "热点|推荐|特惠|资讯|福利", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("压缩看图", "Bandizip 免费版广告浮窗", "Bandizip.exe", "", "", "专业版|升级|广告|优惠", SafeExclude, PopupScreenRegion.RightBottom, 620, 480, true));
+            list.Add(CreateRule("压缩看图", "WinRAR 购买评估提示弹窗", "WinRAR.exe", "", "", "请购买|评估|WinRAR 许可证", SafeExclude, PopupScreenRegion.Any, 580, 420, true));
+            list.Add(CreateRule("压缩看图", "美图看看/ACDSee 推荐弹窗", "MeituKanKan*.exe|ACDSee*.exe", "", "", "推荐|热点|特惠|升级|促销", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 7. 硬件驱动
+            list.Add(CreateRule("硬件驱动", "鲁大师迷你资讯与广告窗", "LdsLite.exe|LudashiMini*.exe|ComputerZ_Mini*.exe", "", "", "", "", PopupScreenRegion.Any, 840, 640, false));
+            list.Add(CreateRule("硬件驱动", "鲁大师右下角勋章与热点弹窗", "ComputerZ_CN.exe|ComputerZService.exe|LdsPop*.exe", "", "", "", "温度|监控|体检|设置|评测|硬件", PopupScreenRegion.RightBottom, 600, 460, true));
+            list.Add(CreateRule("硬件驱动", "驱动精灵迷你资讯推荐弹窗", "dgmini.exe|DriverGeniusMini*.exe|DGPop*.exe", "", "", "", "", PopupScreenRegion.Any, 860, 660, false));
+            list.Add(CreateRule("硬件驱动", "驱动精灵主程序会员推广", "DriverGenius.exe", "", "", "推荐|特惠|会员|VIP|热点|资讯", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("硬件驱动", "驱动人生右下角促销弹窗", "DriveTheLife.exe|DTLMini*.exe", "", "", "推荐|特惠|会员|热点|资讯|VIP", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("硬件驱动", "IObit Driver Booster 促销窗", "DriverBooster.exe|AutoUpdate.exe", "IObit", "", "PRO|特惠|优惠|升级|Discount|Offer", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("硬件驱动", "联想电脑管家资讯推广弹窗", "LenovoPcManager.exe|LPMMini*.exe|LenovoAppStore*.exe", "", "", "推荐|热点|特惠|资讯|福利|精选", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("硬件驱动", "华硕/惠普品牌软件促销浮窗", "ArmouryCrate*.exe|MyASUS*.exe|HPSupport*.exe", "", "", "优惠|特惠|促销|活动|推荐|限时", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("硬件驱动", "动态壁纸软件会员推广窗", "BirdWallpaper*.exe|YuanqiWallpaper*.exe|FlyFire*.exe", "", "", "推荐|会员|特惠|精选|热点", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 8. 安全与装机工具
+            list.Add(CreateRule("系统工具", "360 画报与热点弹窗", "360DayPop.exe|360Mini*.exe|360News*.exe|360Pop*.exe", "", "", "", "", PopupScreenRegion.Any, 820, 620, false));
+            list.Add(CreateRule("系统工具", "360 卫士/浏览器右下角热点", "360tray.exe|360Safe.exe|360se.exe", "", "", "今日热点|画报|特惠|福利|推荐|精选|抽奖", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("系统工具", "腾讯电脑管家资讯推荐弹窗", "QQPCMgr.exe|QQPCTray.exe", "", "", "今日热点|精选|福利|推荐|特惠", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("系统工具", "金山毒霸热点泡泡弹窗", "kxetray.exe|kpop*.exe|duba*.exe", "", "", "热点|资讯|推荐|特惠|精选", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("系统工具", "CCleaner 升级促销弹窗", "CCleaner*.exe", "", "", "Pro|特惠|优惠|Upgrade|Offer|促销", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("系统工具", "格式工厂推广弹窗", "FormatFactory.exe", "", "", "推荐|热点|福利|活动", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("系统工具", "剪映专业版 VIP 促销浮窗", "JianyingPro.exe", "", "", "VIP|会员|特惠|限时|活动", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("系统工具", "驱动总裁/傲梅分区推广窗", "DrvCeo*.exe|PartAssist*.exe", "", "", "特惠|专业版|推荐|优惠|热点", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 9. 游戏与加速器
+            list.Add(CreateRule("游戏平台", "Steam 特惠与更新资讯弹窗", "steamwebhelper.exe|steam.exe", "", "", "特别优惠|Steam 新闻|更新新闻|Special Offers", SafeExclude, PopupScreenRegion.Any, 780, 640, true));
+            list.Add(CreateRule("游戏平台", "WeGame 活动与资讯浮窗", "wegame.exe|tgp_daemon.exe", "", "", "热点|活动|推荐|特惠|福利|精选", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+            list.Add(CreateRule("游戏平台", "UU/雷神/迅游 加速器促销窗", "uu.exe|leigod*.exe|xunyou*.exe", "", "", "特惠|会员|福利|活动|充值|抽奖|推荐", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+            list.Add(CreateRule("游戏平台", "游侠/方块游戏盒子资讯窗", "CubePlatform*.exe|Ali213*.exe", "", "", "热点|推荐|特惠|福利|资讯", SafeExclude, PopupScreenRegion.RightBottom, 640, 500, true));
+
+            // 10. 远控与浏览器资讯
+            list.Add(CreateRule("远控工具", "向日葵右下角促销弹窗", "SunloginClient.exe", "", "", "特惠|会员|瓜子|福利|活动|优惠|限时", SafeExclude, PopupScreenRegion.RightBottom, 600, 480, true));
+            list.Add(CreateRule("远控工具", "ToDesk 活动推广弹窗", "ToDesk.exe", "", "", "优惠|特惠|专业版|活动|会员|限时", SafeExclude, PopupScreenRegion.RightBottom, 600, 480, true));
+            list.Add(CreateRule("远控工具", "TeamViewer 赞助会话提示窗", "TeamViewer.exe", "", "", "赞助会话|Sponsored session|购买许可证", SafeExclude, PopupScreenRegion.Any, 580, 400, true));
+            list.Add(CreateRule("浏览器资讯", "国产浏览器右下角热点浮窗", "SogouExplorer.exe|QQBrowser.exe|liebao.exe", "", "", "今日热点|迷你首页|精选资讯|头条推荐", SafeExclude, PopupScreenRegion.RightBottom, 660, 520, true));
+
+            // 11. 通用高置信度特征（依赖升级后的通配符匹配）
+            list.Add(CreateRule("通用特征", "通用迷你资讯页子进程 (*MiniPage*)", "*MiniPage*.exe", "", "", "", SafeExclude, PopupScreenRegion.Any, 860, 660, true));
+            list.Add(CreateRule("通用特征", "通用广告弹窗子进程 (*AdPop*/*NewsPop*)", "*AdPop*.exe|*DayPop*.exe|*NewsPop*.exe", "", "", "", SafeExclude, PopupScreenRegion.Any, 820, 620, true));
 
             return list;
         }
 
-        private static PopupRule CreateBuiltIn(
-            string name, string proc, string cls, string titleKw,
-            PopupScreenRegion region, int maxW, int maxH)
+        private static PopupRule CreateRule(
+            string group, string name, string proc, string pathKw, string cls,
+            string titleKw, string excludeTitleKw,
+            PopupScreenRegion region, int maxW, int maxH, bool requirePopupStyle)
         {
             return new PopupRule
             {
                 Name = name,
-                GroupName = "内置规则",
+                GroupName = group,
                 ProcessName = proc,
+                PathKeyword = pathKw,
                 ClassName = cls,
                 TitleKeyword = titleKw,
+                ExcludeTitleKeyword = excludeTitleKw,
                 Region = region,
                 MaxWidth = maxW,
                 MaxHeight = maxH,
+                RequirePopupStyle = requirePopupStyle,
                 Action = PopupBlockAction.CloseWindow,
                 IsBuiltIn = true,
                 IsEnabled = true
@@ -1239,9 +1753,12 @@ namespace CleanGuard.Modules.PopupBlocker
 
         public void Dispose()
         {
+            _disposed = true;
+            try { _workerSignal.Set(); } catch { }
+
             if (_sweepTimer != null)
             {
-                _sweepTimer.Stop();
+                _sweepTimer.Dispose();
                 _sweepTimer = null;
             }
             if (_saveDebounceTimer != null)
@@ -1255,6 +1772,7 @@ namespace CleanGuard.Modules.PopupBlocker
             UnhookSafe(ref _winEventHookLocation);
             UnhookSafe(ref _winEventHookName);
             UnhookSafe(ref _winEventHookForeground);
+            try { _workerSignal.Dispose(); } catch { }
         }
 
         private static void UnhookSafe(ref IntPtr hook)

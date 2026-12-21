@@ -30,6 +30,7 @@ namespace CleanGuard.Core
         public const long WS_MAXIMIZE = 0x01000000L;
         public const long WS_CAPTION = 0x00C00000L;
         public const long WS_THICKFRAME = 0x00040000L;
+        public const long WS_MAXIMIZEBOX = 0x00010000L;
 
         public const long WS_EX_TOPMOST = 0x00000008L;
         public const long WS_EX_TOOLWINDOW = 0x00000080L;
@@ -306,6 +307,14 @@ namespace CleanGuard.Core
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool FindClose(IntPtr hFindFile);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool MoveFileExW(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+
+        public const uint MOVEFILE_DELAY_UNTIL_REBOOT = 0x00000004;
+
         [DllImport("advapi32.dll", SetLastError = true)]
         public static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
 
@@ -437,6 +446,36 @@ namespace CleanGuard.Core
             }
             catch { }
             return false;
+        }
+
+        /// <summary>
+        /// 窗口隐藏至托盘时释放 WPF 闲置工作集内存，降低常驻内存占用
+        /// </summary>
+        public static void TrimWorkingSetMemory()
+        {
+            try
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
+                GC.WaitForPendingFinalizers();
+                SetProcessWorkingSetSize(
+                    System.Diagnostics.Process.GetCurrentProcess().Handle,
+                    new IntPtr(-1),
+                    new IntPtr(-1));
+            }
+            catch { }
+        }
+
+        public static bool ScheduleDeleteOnReboot(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            try
+            {
+                return MoveFileExW(filePath, null, MOVEFILE_DELAY_UNTIL_REBOOT);
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

@@ -161,6 +161,54 @@ namespace CleanGuard.Modules.JunkCleaner
         public long FreedBytes { get; set; }
         public int CleanedItems { get; set; }
         public int SkippedLockedItems { get; set; }
+        public int DeferredRebootItems { get; set; }
         public string BackupFilePath { get; set; }
+    }
+
+    public class DiskFolderStat
+    {
+        public string FolderPath { get; set; }
+        public string FolderName { get; set; }
+        public long SizeBytes { get; set; }
+        public int FileCount { get; set; }
+        public double PercentOfMax { get; set; }
+        public string PercentText { get; set; }
+
+        public string SizeText
+        {
+            get { return AppConfig.FormatSize(SizeBytes); }
+        }
+    }
+
+    public class DiskLargeFileEntry
+    {
+        public string FilePath { get; set; }
+        public string FileName { get; set; }
+        public string DirectoryPath { get; set; }
+        public string Extension { get; set; }
+        public long SizeBytes { get; set; }
+        public string LastWriteText { get; set; }
+
+        public string SizeText
+        {
+            get { return AppConfig.FormatSize(SizeBytes); }
+        }
+    }
+
+    public class DiskRadarResult
+    {
+        public string DriveRoot { get; set; }
+        public long DriveTotalBytes { get; set; }
+        public long DriveFreeBytes { get; set; }
+        public long DriveUsedBytes { get; set; }
+        public List<DiskFolderStat> TopFolders { get; set; }
+        public List<DiskLargeFileEntry> TopLargeFiles { get; set; }
+        public string Summary { get; set; }
+
+        public DiskRadarResult()
+        {
+            TopFolders = new List<DiskFolderStat>();
+            TopLargeFiles = new List<DiskLargeFileEntry>();
+        }
     }
 }

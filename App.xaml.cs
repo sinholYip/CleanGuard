@@ -7,6 +7,9 @@ using CleanGuard.Modules.PopupBlocker;
 using CleanGuard.Services;
 using CleanGuard.Views;
 
+[assembly: System.Reflection.AssemblyTitle("DAFT CLEAN")]
+[assembly: System.Reflection.AssemblyProduct("DAFT CLEAN")]
+
 namespace CleanGuard
 {
     public partial class App : Application
@@ -39,8 +42,8 @@ namespace CleanGuard
             };
 
             bool createdNew;
-            _singleInstanceMutex = new Mutex(true, @"Local\CleanGuard_SingleInstance_Mutex", out createdNew);
-            _showWindowSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CleanGuard_ShowMain_Event");
+            _singleInstanceMutex = new Mutex(true, @"Local\DAFT_CLEAN_SingleInstance_Mutex", out createdNew);
+            _showWindowSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DAFT_CLEAN_ShowMain_Event");
 
             if (!createdNew)
             {

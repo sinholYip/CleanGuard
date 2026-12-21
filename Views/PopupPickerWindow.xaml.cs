@@ -111,6 +111,7 @@ namespace CleanGuard.Views
                 string procName = !string.IsNullOrEmpty(exePath) ? Path.GetFileName(exePath) : ("PID:" + pid);
                 bool isElevated = !string.IsNullOrEmpty(procName) && NativeMethods.IsProcessElevatedByPid(pid);
 
+                long winStyle = NativeMethods.GetWindowLongValue(hWnd, NativeMethods.GWL_STYLE);
                 bool prot = (pid == selfPid) || protectedProcs.Contains(procName) || protectedClasses.Contains(cls);
                 _frozenWindows.Add(new InspectedWindowInfo
                 {
@@ -124,6 +125,8 @@ namespace CleanGuard.Views
                     Top = r.Top,
                     Width = r.Width,
                     Height = r.Height,
+                    WindowStyle = winStyle,
+                    WindowExStyle = exStyle,
                     Region = PopupBlockerEngine.ClassifyWindowRegion(r),
                     IsProtected = prot,
                     IsElevated = isElevated
@@ -306,11 +309,13 @@ namespace CleanGuard.Views
                 ExecutablePath = _hoverTarget.ExecutablePath,
                 ClassName = _hoverTarget.ClassName,
                 TitleKeyword = (!string.IsNullOrWhiteSpace(_hoverTarget.Title) && _hoverTarget.Title.Length <= 16) ? _hoverTarget.Title : "",
+                ExcludeTitleKeyword = "设置|登录|注册|保存|另存为|打印|退出|确认",
                 Region = (_hoverTarget.Region == PopupScreenRegion.RightBottom || _hoverTarget.Region == PopupScreenRegion.RightTop)
                     ? _hoverTarget.Region
                     : PopupScreenRegion.Any,
                 MaxWidth = Math.Max(_hoverTarget.Width + 120, 680),
                 MaxHeight = Math.Max(_hoverTarget.Height + 120, 560),
+                RequirePopupStyle = true,
                 Action = (RbHideMode.IsChecked == true) ? PopupBlockAction.HideWindow : PopupBlockAction.CloseWindow,
                 SnapshotPath = _hoverTarget.SnapshotPath,
                 IsBuiltIn = false,

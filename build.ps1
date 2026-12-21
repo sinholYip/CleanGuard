@@ -4,7 +4,7 @@ if (-not (Test-Path $msbuild)) {
     throw "未找到 MSBuild 4.8: $msbuild"
 }
 
-Write-Host "正在编译 CleanGuard (清绒工具箱) x64 Release..." -ForegroundColor Cyan
+Write-Host "正在编译 DAFT CLEAN x64 Release..." -ForegroundColor Cyan
 & $msbuild "$PSScriptRoot\CleanGuard.csproj" /p:Configuration=Release /v:minimal
 if ($LASTEXITCODE -ne 0) {
     throw "编译失败，退出码: $LASTEXITCODE"

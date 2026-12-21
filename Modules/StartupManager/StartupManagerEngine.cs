@@ -572,7 +572,7 @@ namespace CleanGuard.Modules.StartupManager
             {
                 "ctfmon", "windows defender", "securityhealth", "realtek", "nvidia",
                 "amd ", "radeon", "intel(r)", "synaptics", "hid", "logitech", "lghub",
-                "huorong", "hips", "cleanguard"
+                "huorong", "hips", "cleanguard", "daft clean"
             };
             foreach (string kw in keepKeywords)
             {

@@ -1291,7 +1291,7 @@ namespace CleanGuard.Modules.NetworkRepair
 
                 string cleanDefaultHosts =
                     "# Copyright (c) 1993-2009 Microsoft Corp.\r\n" +
-                    "# Restored cleanly by CleanGuard Network Repair (original backed up in LocalAppData\\CleanGuard\\Backups)\r\n" +
+                    "# Restored cleanly by DAFT CLEAN Network Repair (original backed up in LocalAppData\\DAFT CLEAN\\Backups)\r\n" +
                     "#\r\n" +
                     "# 127.0.0.1       localhost\r\n" +
                     "# ::1             localhost\r\n";
@@ -1462,7 +1462,7 @@ namespace CleanGuard.Modules.NetworkRepair
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
                 req.Method = "HEAD";
-                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CleanGuardNetDiag/1.0";
+                req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DaftCleanNetDiag/1.0";
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 {
                     int code = (int)resp.StatusCode;

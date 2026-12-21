@@ -6,8 +6,13 @@ namespace CleanGuard.Core
 {
     public static class ShortcutHelper
     {
+        [ThreadStatic]
+        private static object _threadShell;
+        [ThreadStatic]
+        private static Type _threadShellType;
+
         /// <summary>
-        /// 解析 .lnk 快捷方式的目标路径与工作目录（无需额外互操作程序集）
+        /// 解析 .lnk 快捷方式的目标路径与工作目录（线程内复用 WScript.Shell COM 实例，提速且避免重复激活）
         /// </summary>
         public static string ResolveShortcutTarget(string lnkPath)
         {
@@ -16,14 +21,18 @@ namespace CleanGuard.Core
 
             try
             {
-                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-                if (shellType == null) return string.Empty;
-                object shell = Activator.CreateInstance(shellType);
-                object shortcut = shellType.InvokeMember(
+                if (_threadShell == null)
+                {
+                    _threadShellType = Type.GetTypeFromProgID("WScript.Shell");
+                    if (_threadShellType == null) return string.Empty;
+                    _threadShell = Activator.CreateInstance(_threadShellType);
+                }
+
+                object shortcut = _threadShellType.InvokeMember(
                     "CreateShortcut",
                     BindingFlags.InvokeMethod,
                     null,
-                    shell,
+                    _threadShell,
                     new object[] { lnkPath });
 
                 if (shortcut == null) return string.Empty;
@@ -38,6 +47,7 @@ namespace CleanGuard.Core
             }
             catch
             {
+                _threadShell = null;
                 return string.Empty;
             }
         }

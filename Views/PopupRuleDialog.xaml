@@ -2,14 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="配置弹窗拦截规则"
-        Width="510"
-        Height="530"
+        Width="540"
+        Height="645"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#F5F5F6"
+        Background="#0B1120"
         FontFamily="Microsoft YaHei UI"
         KeyDown="Window_KeyDown">
-    <Grid Margin="22,20">
+    <Grid Margin="22,18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -17,19 +17,19 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock x:Name="TxtDialogHeader" Text="添加自定义弹窗拦截规则" FontSize="17" FontWeight="Bold" Foreground="#09090B"/>
-            <TextBlock Text="命中以下特征的弹窗出现时，清绒工具箱将在后台静默拦截" FontSize="12" Foreground="#52525B" Margin="0,4,0,0"/>
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock x:Name="TxtDialogHeader" Text="添加自定义弹窗拦截规则" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
+            <TextBlock Text="支持 | 多词匹配、* 通配符、regex: 正则与 [EMPTY] 空标题，命中后将在后台静默拦截" FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0"/>
         </StackPanel>
 
-        <!-- 极简黑白快照预览卡片 -->
-        <Border Grid.Row="1" x:Name="PreviewContainer" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,14" Height="116">
+        <!-- 快照预览卡片 -->
+        <Border Grid.Row="1" x:Name="PreviewContainer" Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,12" Height="106">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="154"/>
+                    <ColumnDefinition Width="146"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Background="#141416" BorderBrush="#27272A" BorderThickness="1" CornerRadius="7" ClipToBounds="True">
+                <Border Background="#070B14" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="7" ClipToBounds="True">
                     <Grid>
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.7">
                             <Path Data="M 3,5 H 21 V 19 H 3 Z M 3,15 L 8,10 L 13,15 L 16,12 L 21,17"
@@ -42,60 +42,78 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="14,2,0,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtSnapMetaProc" FontWeight="SemiBold" FontSize="13" Foreground="#09090B" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="TxtSnapMetaSize" FontSize="12" Foreground="#52525B" Margin="0,5,0,0"/>
-                    <TextBlock x:Name="TxtSnapMetaPath" FontSize="11" Foreground="#8E8E93" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <TextBlock x:Name="TxtSnapMetaProc" FontWeight="SemiBold" FontSize="13" Foreground="#F4F4F5" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TxtSnapMetaSize" FontSize="12" Foreground="#A1A1AA" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="TxtSnapMetaPath" FontSize="11" Foreground="#71717A" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- 表单卡片 -->
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E4E4E7" BorderThickness="1" CornerRadius="10" Padding="18,16">
+        <Border Grid.Row="2" Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="18,14">
             <StackPanel>
-                <Grid Margin="0,0,0,11">
+                <Grid Margin="0,0,0,9">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="规则名称" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="规则名称" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbRuleName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="输入便于识别的规则名称"/>
                 </Grid>
 
-                <Grid Margin="0,0,0,11">
+                <Grid Margin="0,0,0,9">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="目标进程" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
-                    <TextBox x:Name="TbProcessName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="例如 wpscenter.exe"/>
+                    <TextBlock Text="目标进程" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBox x:Name="TbProcessName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="如 wpscenter.exe，支持 | 多进程与 * 通配符"/>
                 </Grid>
 
-                <Grid Margin="0,0,0,11">
+                <Grid Margin="0,0,0,9">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="窗口类名" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
-                    <TextBox x:Name="TbClassName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="留空表示不限类名（建议保留以防误伤主窗口）"/>
+                    <TextBlock Text="路径包含" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBox x:Name="TbPathKeyword" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="可选，如 \2345Soft\|\Kingsoft\（拦截同目录广告子进程）"/>
                 </Grid>
 
-                <Grid Margin="0,0,0,11">
+                <Grid Margin="0,0,0,9">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="标题包含" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
-                    <TextBox x:Name="TbTitleKeyword" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="可留空（广告弹窗标题经常变化）"/>
+                    <TextBlock Text="窗口类名" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBox x:Name="TbClassName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="留空表示不限类名（支持 | 多类名与 * 通配符）"/>
                 </Grid>
 
-                <Grid>
+                <Grid Margin="0,0,0,9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="86"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="标题包含" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBox x:Name="TbTitleKeyword" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="如 热点|推荐|特惠，[EMPTY] 匹配无标题弹窗"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="86"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="排除标题" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBox x:Name="TbExcludeTitle" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="防误杀白名单，如 设置|登录|保存|退出|下载"/>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="72"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="出现位置" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="出现位置" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
                     <ComboBox x:Name="CbRegion" Grid.Column="1" Style="{StaticResource MonoComboBox}">
                         <ComboBoxItem Content="任意位置" Tag="0"/>
                         <ComboBoxItem Content="右下窗口" Tag="1"/>
@@ -105,7 +123,7 @@
                         <ComboBoxItem Content="中间窗口" Tag="5"/>
                     </ComboBox>
 
-                    <TextBlock Grid.Column="2" Text="拦截方式" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="#3F3F46" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Grid.Column="2" Text="拦截方式" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
                     <ComboBox x:Name="CbAction" Grid.Column="3" Style="{StaticResource MonoComboBox}">
                         <ComboBoxItem Content="关闭窗口" Tag="0"/>
                         <ComboBoxItem Content="仅隐藏" Tag="1"/>
@@ -113,13 +131,30 @@
                         <ComboBoxItem Content="源头禁启 (IFEO)" Tag="3"/>
                     </ComboBox>
                 </Grid>
+
+                <CheckBox x:Name="ChkRequirePopupStyle"
+                          Content="仅拦截弹窗特征窗口（无最大化按钮 / 置顶 / 悬浮窗，防误伤主程序界面）"
+                          Foreground="#94A3B8"
+                          FontSize="11.5"
+                          Margin="86,2,0,0"/>
             </StackPanel>
         </Border>
 
         <!-- 底部按钮 -->
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="取消" Width="88" Height="34" Margin="0,0,10,0" Style="{StaticResource OutlineSecondaryButton}" Click="BtnCancel_Click"/>
-            <Button Content="保存并立即拦截" Width="136" Height="34" Style="{StaticResource PrimaryMonoButton}" Click="BtnOk_Click"/>
-        </StackPanel>
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <Button x:Name="BtnCopyRuleJson"
+                    Content="复制规则 JSON"
+                    HorizontalAlignment="Left"
+                    Height="34"
+                    Padding="12,0"
+                    Style="{StaticResource GhostLinkButton}"
+                    ToolTip="复制脱敏后的 JSON 规则片段，方便分享或提交至社区规则库"
+                    Click="BtnCopyRuleJson_Click"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" Width="88" Height="34" Margin="0,0,10,0" Style="{StaticResource OutlineSecondaryButton}" Click="BtnCancel_Click"/>
+                <Button Content="保存并立即拦截" Width="136" Height="34" Style="{StaticResource PrimaryMonoButton}" Click="BtnOk_Click"/>
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

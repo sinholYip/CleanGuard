@@ -15,6 +15,7 @@
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <Prefer32Bit>false</Prefer32Bit>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app_icon.ico</ApplicationIcon>
     <LangVersion>5</LangVersion>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
@@ -72,6 +73,8 @@
     <Compile Include="Modules\PopupBlocker\PopupBlockerEngine.cs" />
     <Compile Include="Modules\NetworkRepair\NetworkModels.cs" />
     <Compile Include="Modules\NetworkRepair\NetworkRepairEngine.cs" />
+    <Compile Include="Modules\AppUninstaller\AppUninstallerModels.cs" />
+    <Compile Include="Modules\AppUninstaller\AppUninstallerEngine.cs" />
     <Page Include="Views\ThemeStyles.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -90,6 +93,13 @@
     <Compile Include="Views\PopupRuleDialog.xaml.cs">
       <DependentUpon>PopupRuleDialog.xaml</DependentUpon>
     </Compile>
+    <Page Include="Views\LeftoverCleanupDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Compile Include="Views\LeftoverCleanupDialog.xaml.cs">
+      <DependentUpon>LeftoverCleanupDialog.xaml</DependentUpon>
+    </Compile>
     <Page Include="Views\MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -98,6 +108,10 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\app_icon.png" />
+    <Resource Include="Assets\app_icon.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

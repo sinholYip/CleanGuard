@@ -28,12 +28,15 @@ namespace CleanGuard.Views
                 ResultRule = existingRule;
                 TbRuleName.Text = existingRule.Name;
                 TbProcessName.Text = existingRule.ProcessName;
+                TbPathKeyword.Text = existingRule.PathKeyword ?? "";
                 TbClassName.Text = existingRule.ClassName;
                 TbTitleKeyword.Text = existingRule.TitleKeyword;
+                TbExcludeTitle.Text = existingRule.ExcludeTitleKeyword ?? "";
+                ChkRequirePopupStyle.IsChecked = existingRule.RequirePopupStyle;
                 SelectComboByTag(CbRegion, ((int)existingRule.Region).ToString());
                 SelectComboByTag(CbAction, ((int)existingRule.Action).ToString());
 
-                TxtSnapMetaProc.Text = string.IsNullOrEmpty(existingRule.ProcessName) ? "自定义进程规则" : existingRule.ProcessName;
+                TxtSnapMetaProc.Text = string.IsNullOrEmpty(existingRule.ProcessName) ? "自定义特征规则" : existingRule.ProcessName;
                 TxtSnapMetaSize.Text = string.Format("累计已拦截：{0} 次", existingRule.BlockCount);
                 TxtSnapMetaPath.Text = existingRule.ExecutablePath ?? "";
                 if (!string.IsNullOrEmpty(existingRule.SnapshotPath) && File.Exists(existingRule.SnapshotPath))
@@ -56,8 +59,11 @@ namespace CleanGuard.Views
 
                 TbRuleName.Text = string.Format("{0} 弹窗 ({1})", appBase, picked.RegionText);
                 TbProcessName.Text = picked.ProcessName;
+                TbPathKeyword.Text = "";
                 TbClassName.Text = picked.ClassName;
                 TbTitleKeyword.Text = (!string.IsNullOrWhiteSpace(picked.Title) && picked.Title.Length <= 18) ? picked.Title : "";
+                TbExcludeTitle.Text = "设置|登录|保存|退出|确认";
+                ChkRequirePopupStyle.IsChecked = true;
 
                 PopupScreenRegion defaultReg = (picked.Region == PopupScreenRegion.RightBottom || picked.Region == PopupScreenRegion.RightTop)
                     ? picked.Region
@@ -78,7 +84,8 @@ namespace CleanGuard.Views
                 TxtDialogHeader.Text = "手动新建弹窗拦截规则";
                 ResultRule = new PopupRule();
                 PreviewContainer.Visibility = Visibility.Collapsed;
-                Height = 415;
+                Height = 528;
+                ChkRequirePopupStyle.IsChecked = true;
                 SelectComboByTag(CbRegion, "0");
                 SelectComboByTag(CbAction, "0");
             }
@@ -98,12 +105,54 @@ namespace CleanGuard.Views
             if (cb.Items.Count > 0) cb.SelectedIndex = 0;
         }
 
+        private PopupRule BuildDraftRuleFromInputs()
+        {
+            ComboBoxItem regItem = CbRegion.SelectedItem as ComboBoxItem;
+            int regVal = regItem != null ? Convert.ToInt32(regItem.Tag) : 0;
+            ComboBoxItem actItem = CbAction.SelectedItem as ComboBoxItem;
+            int actVal = actItem != null ? Convert.ToInt32(actItem.Tag) : 0;
+
+            return new PopupRule
+            {
+                Name = (TbRuleName.Text ?? "").Trim(),
+                GroupName = ResultRule != null ? ResultRule.GroupName : "自定义规则",
+                ProcessName = (TbProcessName.Text ?? "").Trim(),
+                PathKeyword = (TbPathKeyword.Text ?? "").Trim(),
+                ClassName = (TbClassName.Text ?? "").Trim(),
+                TitleKeyword = (TbTitleKeyword.Text ?? "").Trim(),
+                ExcludeTitleKeyword = (TbExcludeTitle.Text ?? "").Trim(),
+                Region = (PopupScreenRegion)regVal,
+                MaxWidth = ResultRule != null && ResultRule.MaxWidth > 0 ? ResultRule.MaxWidth : 780,
+                MaxHeight = ResultRule != null && ResultRule.MaxHeight > 0 ? ResultRule.MaxHeight : 600,
+                RequirePopupStyle = ChkRequirePopupStyle.IsChecked == true,
+                Action = (PopupBlockAction)actVal
+            };
+        }
+
+        private void BtnCopyRuleJson_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                PopupRule draft = BuildDraftRuleFromInputs();
+                string json = PopupBlockerEngine.SerializeSingleRuleJson(draft);
+                Clipboard.SetText(json);
+                MessageBox.Show("已将脱敏后的规则 JSON 复制到剪贴板，可直接分享或合并到 community_rules.json！",
+                    "复制成功", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("复制失败：" + ex.Message, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void BtnOk_Click(object sender, RoutedEventArgs e)
         {
             string ruleName = (TbRuleName.Text ?? "").Trim();
             string proc = (TbProcessName.Text ?? "").Trim();
+            string pathKw = (TbPathKeyword.Text ?? "").Trim();
             string cls = (TbClassName.Text ?? "").Trim();
             string titleKw = (TbTitleKeyword.Text ?? "").Trim();
+            string excludeKw = (TbExcludeTitle.Text ?? "").Trim();
 
             if (string.IsNullOrEmpty(ruleName))
             {
@@ -111,17 +160,23 @@ namespace CleanGuard.Views
                 return;
             }
 
-            if (string.IsNullOrEmpty(proc) && string.IsNullOrEmpty(cls) && string.IsNullOrEmpty(titleKw))
+            if ((string.IsNullOrEmpty(proc) || proc == "*") &&
+                string.IsNullOrEmpty(pathKw) &&
+                string.IsNullOrEmpty(cls) &&
+                string.IsNullOrEmpty(titleKw))
             {
-                MessageBox.Show("请至少填写「目标进程名」、「窗口类名」或「标题包含词」中的一项，防止误拦截正常窗口。",
+                MessageBox.Show("请至少填写「目标进程」、「路径包含」、「窗口类名」或「标题包含」中的一项，防止误拦截正常窗口。",
                     "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             ResultRule.Name = ruleName;
             ResultRule.ProcessName = proc;
+            ResultRule.PathKeyword = pathKw;
             ResultRule.ClassName = cls;
             ResultRule.TitleKeyword = titleKw;
+            ResultRule.ExcludeTitleKeyword = excludeKw;
+            ResultRule.RequirePopupStyle = ChkRequirePopupStyle.IsChecked == true;
 
             ComboBoxItem regItem = CbRegion.SelectedItem as ComboBoxItem;
             int regVal = regItem != null ? Convert.ToInt32(regItem.Tag) : 0;

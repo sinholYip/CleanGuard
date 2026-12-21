@@ -226,14 +226,9 @@ namespace CleanGuard.Modules.JunkCleaner
                         }
                         else if (entry.Kind == JunkEntryKind.RegistryValue)
                         {
-                            string oldVal = BackupAndDeleteRegistryValue(entry.DisplayPath, entry.ExtraTarget);
-                            if (oldVal != null)
+                            Dictionary<string, string> rec = BackupAndDeleteRegistryValue(entry.DisplayPath, entry.ExtraTarget);
+                            if (rec != null)
                             {
-                                Dictionary<string, string> rec = new Dictionary<string, string>();
-                                rec["Type"] = "Value";
-                                rec["Key"] = entry.DisplayPath;
-                                rec["ValueName"] = entry.ExtraTarget;
-                                rec["OldData"] = oldVal;
                                 regBackups.Add(rec);
                                 groupCleaned++;
                             }
@@ -258,7 +253,18 @@ namespace CleanGuard.Modules.JunkCleaner
                     }
                     catch
                     {
-                        report.SkippedLockedItems++;
+                        // 对系统/软件临时缓存中正在占用的文件，在管理员模式下自动登记重启后延迟清除
+                        if (entry.Kind == JunkEntryKind.FileEntry &&
+                            (g.Category == JunkCategoryType.SystemGarbage || g.Category == JunkCategoryType.SoftwareGarbage) &&
+                            PrivilegeHelper.IsAdministrator() &&
+                            NativeMethods.ScheduleDeleteOnReboot(entry.DisplayPath))
+                        {
+                            report.DeferredRebootItems++;
+                        }
+                        else
+                        {
+                            report.SkippedLockedItems++;
+                        }
                     }
                 }
 
@@ -507,6 +513,43 @@ namespace CleanGuard.Modules.JunkCleaner
             officeIm.Directories.Add(Path.Combine(localApp, @"DingTalk\log"));
             list.Add(officeIm);
 
+            // 企业微信 / 腾讯会议 / Discord / Telegram 缓存
+            FolderScanTarget modernComm = new FolderScanTarget
+            {
+                Id = "soft_modern_comm_cache",
+                Name = "企业微信 / 腾讯会议 / Discord / Telegram 缓存",
+                Description = "清理会议与通讯客户端的网页渲染缓存、日志与临时下载（保留聊天记录与账号登录）",
+                Category = JunkCategoryType.SoftwareGarbage,
+                DefaultChecked = true,
+                IsCaution = false
+            };
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Tencent\WXWork\Log"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Tencent\WXWork\Crash"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Tencent\WeMeet\Logs"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Tencent\WeMeet\Cache"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"discord\Cache\Cache_Data"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"discord\Code Cache"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"discord\GPUCache"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Telegram Desktop\tdata\user_data\cache"));
+            modernComm.Directories.Add(Path.Combine(roamingApp, @"Telegram Desktop\tdata\user_data\media_cache"));
+            list.Add(modernComm);
+
+            // Chrome / Edge 内置 AI 预测模型与 Dawn 图形缓存（常占 1~4 GB）
+            FolderScanTarget browserAi = new FolderScanTarget
+            {
+                Id = "soft_browser_ai_models",
+                Name = "Chrome / Edge 内置 AI 模型与图形缓存 (GB级)",
+                Description = "浏览器自动下载的本地预测模型与 DawnCache（清理后按需自动再生，不影响书签与登录）",
+                Category = JunkCategoryType.SoftwareGarbage,
+                DefaultChecked = true,
+                IsCaution = false
+            };
+            browserAi.Directories.Add(Path.Combine(localApp, @"Google\Chrome\User Data\OptGuideOnDeviceModel"));
+            browserAi.Directories.Add(Path.Combine(localApp, @"Google\Chrome\User Data\OptimizationGuidePredictionModels"));
+            browserAi.Directories.Add(Path.Combine(localApp, @"Microsoft\Edge\User Data\OptGuideOnDeviceModel"));
+            browserAi.Directories.Add(Path.Combine(localApp, @"Microsoft\Edge\User Data\OptimizationGuidePredictionModels"));
+            list.Add(browserAi);
+
             // VS Code
             FolderScanTarget vscode = new FolderScanTarget
             {
@@ -628,6 +671,8 @@ namespace CleanGuard.Modules.JunkCleaner
                 target.Directories.Add(Path.Combine(prof, @"Cache\Cache_Data"));
                 target.Directories.Add(Path.Combine(prof, @"Code Cache\js"));
                 target.Directories.Add(Path.Combine(prof, @"GPUCache"));
+                target.Directories.Add(Path.Combine(prof, @"DawnWebGPUCache"));
+                target.Directories.Add(Path.Combine(prof, @"DawnGraphiteCache"));
                 target.Directories.Add(Path.Combine(prof, @"Service Worker\CacheStorage"));
             }
 
@@ -905,6 +950,25 @@ namespace CleanGuard.Modules.JunkCleaner
                 catch { }
             }
             list.Add(ideCache);
+
+            // Conda / Maven / HuggingFace / Android 缓存大户（谨慎清理，常占 5~40 GB）
+            FolderScanTarget heavyDev = new FolderScanTarget
+            {
+                Id = "dev_heavy_ml_build_cache",
+                Name = "Conda / Maven / HuggingFace / Android 缓存 (GB级 · 谨慎)",
+                Description = "AI 模型下载缓存、Conda 包压缩缓存与 Maven/Android 构建缓存（默认不勾选，确认后再清）",
+                Category = JunkCategoryType.DeveloperCache,
+                DefaultChecked = false,
+                IsCaution = true
+            };
+            heavyDev.Directories.Add(Path.Combine(userProfile, @".conda\pkgs"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @"miniconda3\pkgs"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @"anaconda3\pkgs"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @".m2\repository"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @".cache\huggingface\hub"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @".android\cache"));
+            heavyDev.Directories.Add(Path.Combine(userProfile, @".android\build-cache"));
+            list.Add(heavyDev);
         }
 
         private void EnumerateFilesSafe(
@@ -1068,14 +1132,16 @@ namespace CleanGuard.Modules.JunkCleaner
                 string winsxsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "WinSxS");
                 if (!Directory.Exists(winsxsDir)) return null;
 
-                // 快速估算 WinSxS Backup 与 Temp 目录体积作为可回收参考（避免全盘枚举数十万硬链接耗时）
+                // 快速估算 WinSxS Backup 与 Temp 目录体积作为可回收参考（严格限时 350ms + 最多 600 个文件，杜绝卡顿十几秒）
                 long estBytes = 0;
                 string[] subDirs = new string[] { "Backup", "Temp", "ManifestCache" };
+                System.Diagnostics.Stopwatch budgetSw = System.Diagnostics.Stopwatch.StartNew();
                 foreach (string s in subDirs)
                 {
+                    if (budgetSw.ElapsedMilliseconds >= 350) break;
                     string p = Path.Combine(winsxsDir, s);
                     if (!Directory.Exists(p)) continue;
-                    estBytes += FastSumDirectoryBytes(p, 5000);
+                    estBytes += FastSumDirectoryBytes(p, 600, budgetSw, 350);
                 }
 
                 // 即使 Backup 较小，WinSxS 组件清理通常仍能清理旧版本更新包（至少展示供有需要时勾选）
@@ -1108,13 +1174,13 @@ namespace CleanGuard.Modules.JunkCleaner
             }
         }
 
-        private static long FastSumDirectoryBytes(string dir, int maxFiles)
+        private static long FastSumDirectoryBytes(string dir, int maxFiles, System.Diagnostics.Stopwatch budgetSw, long maxMs)
         {
             long sum = 0;
             int count = 0;
             Stack<string> stack = new Stack<string>();
             stack.Push(dir);
-            while (stack.Count > 0 && count < maxFiles)
+            while (stack.Count > 0 && count < maxFiles && (budgetSw == null || budgetSw.ElapsedMilliseconds < maxMs))
             {
                 string cur = stack.Pop();
                 NativeMethods.WIN32_FIND_DATAW fd;
@@ -1130,6 +1196,7 @@ namespace CleanGuard.Modules.JunkCleaner
                 {
                     do
                     {
+                        if (budgetSw != null && budgetSw.ElapsedMilliseconds >= maxMs) break;
                         string n = fd.cFileName;
                         if (string.IsNullOrEmpty(n) || n == "." || n == "..") continue;
                         FileAttributes a = (FileAttributes)fd.dwFileAttributes;
@@ -1561,6 +1628,30 @@ namespace CleanGuard.Modules.JunkCleaner
             }
         }
 
+        private static readonly Dictionary<string, bool> FixedDriveCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsFixedLocalDriveReady(string root)
+        {
+            bool cached;
+            lock (FixedDriveCache)
+            {
+                if (FixedDriveCache.TryGetValue(root, out cached))
+                    return cached;
+            }
+            bool ready = false;
+            try
+            {
+                DriveInfo di = new DriveInfo(root);
+                ready = di.IsReady && di.DriveType == DriveType.Fixed;
+            }
+            catch { }
+            lock (FixedDriveCache)
+            {
+                FixedDriveCache[root] = ready;
+            }
+            return ready;
+        }
+
         private static bool IsMissingOnFixedLocalDrive(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
@@ -1571,8 +1662,7 @@ namespace CleanGuard.Modules.JunkCleaner
             try
             {
                 string root = expanded.Substring(0, 3);
-                DriveInfo di = new DriveInfo(root);
-                if (!di.IsReady || di.DriveType != DriveType.Fixed)
+                if (!IsFixedLocalDriveReady(root))
                     return false; // 不误判未插入的移动硬盘或网络盘
 
                 if (File.Exists(expanded)) return false;
@@ -1605,7 +1695,7 @@ namespace CleanGuard.Modules.JunkCleaner
             return null;
         }
 
-        private static string BackupAndDeleteRegistryValue(string keyDisplayPath, string valueName)
+        private static Dictionary<string, string> BackupAndDeleteRegistryValue(string keyDisplayPath, string valueName)
         {
             string subPath;
             RegistryKey hive = OpenWritableHiveKey(keyDisplayPath, out subPath);
@@ -1615,9 +1705,16 @@ namespace CleanGuard.Modules.JunkCleaner
             {
                 if (key == null) return null;
                 object oldVal = key.GetValue(valueName);
-                string oldStr = oldVal != null ? oldVal.ToString() : "";
+                if (oldVal == null) return null;
+                RegistryValueKind kind = key.GetValueKind(valueName);
+                Dictionary<string, string> rec = new Dictionary<string, string>();
+                rec["Type"] = "Value";
+                rec["Key"] = keyDisplayPath;
+                rec["ValueName"] = valueName;
+                rec["ValueKind"] = kind.ToString();
+                rec["OldData"] = BackupRestoreService.SerializeRegistryValueData(oldVal, kind);
                 key.DeleteValue(valueName, false);
-                return oldStr;
+                return rec;
             }
         }
 
@@ -1637,12 +1734,337 @@ namespace CleanGuard.Modules.JunkCleaner
                 foreach (string vn in key.GetValueNames())
                 {
                     object val = key.GetValue(vn);
-                    snap["Val_" + (vn ?? "(Default)")] = val != null ? val.ToString() : "";
+                    RegistryValueKind kind = key.GetValueKind(vn);
+                    string safeName = string.IsNullOrEmpty(vn) ? "(Default)" : vn;
+                    snap["Val_" + safeName] = BackupRestoreService.SerializeRegistryValueData(val, kind);
+                    snap["Kind_" + safeName] = kind.ToString();
                 }
             }
 
             hive.DeleteSubKeyTree(subPath, false);
             return snap;
+        }
+
+        // ================= C 盘大文件与目录空间透视雷达 =================
+
+        public DiskRadarResult ScanDriveSpaceRadar(
+            string driveRoot,
+            long minLargeFileBytes,
+            Action<string, int> onProgress,
+            CancellationToken token)
+        {
+            DiskRadarResult result = new DiskRadarResult();
+            string root = string.IsNullOrWhiteSpace(driveRoot)
+                ? Path.GetPathRoot(Environment.SystemDirectory)
+                : driveRoot.Trim();
+            if (!root.EndsWith("\\")) root += "\\";
+            result.DriveRoot = root;
+
+            try
+            {
+                DriveInfo di = new DriveInfo(root);
+                if (di.IsReady)
+                {
+                    result.DriveTotalBytes = di.TotalSize;
+                    result.DriveFreeBytes = di.AvailableFreeSpace;
+                    result.DriveUsedBytes = Math.Max(0, di.TotalSize - di.AvailableFreeSpace);
+                }
+            }
+            catch { }
+
+            // 构建重点目录扫描列表（C 盘一级目录 + 当前用户核心子目录，避开 WinSxS 硬链接重复统计）
+            List<string> scanRoots = new List<string>();
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            bool isSystemDrive = string.Equals(root, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
+
+            try
+            {
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    string name = Path.GetFileName(dir);
+                    if (string.IsNullOrEmpty(name)) continue;
+                    if (name.Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("Recovery", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    // 对 C:\Users 细化到当前用户子目录，直击 AppData / Downloads / Documents 等大户
+                    if (isSystemDrive && name.Equals("Users", StringComparison.OrdinalIgnoreCase) && Directory.Exists(userProfile))
+                    {
+                        try
+                        {
+                            foreach (string sub in Directory.GetDirectories(userProfile))
+                                scanRoots.Add(sub);
+                        }
+                        catch { scanRoots.Add(dir); }
+                    }
+                    else
+                    {
+                        scanRoots.Add(dir);
+                    }
+                }
+            }
+            catch { }
+
+            // 将大目录拆分为二级子任务以消除单线程长尾瓶颈，同时把统计汇总回各自的一级展示桶
+            ConcurrentBag<DiskLargeFileEntry> largeFiles = new ConcurrentBag<DiskLargeFileEntry>();
+            List<Tuple<string, string, string>> workItems = new List<Tuple<string, string, string>>();
+            ConcurrentDictionary<string, long> bucketBytes = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            ConcurrentDictionary<string, int> bucketFiles = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            ConcurrentDictionary<string, string> bucketDisplay = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string rootItem in scanRoots)
+            {
+                string disp = rootItem.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase)
+                    ? ("用户目录\\" + Path.GetFileName(rootItem))
+                    : rootItem;
+                bucketDisplay[rootItem] = disp;
+                bucketBytes[rootItem] = 0;
+                bucketFiles[rootItem] = 0;
+
+                // 枚举根下直接文件 + 将子目录分别拆成并行任务
+                bool expanded = false;
+                try
+                {
+                    string[] subs = Directory.GetDirectories(rootItem);
+                    if (subs.Length > 1)
+                    {
+                        expanded = true;
+                        // 先统计该目录直接文件
+                        long directBytes = 0;
+                        int directFiles = 0;
+                        ScanRadarDirectFilesOnly(rootItem, minLargeFileBytes, largeFiles, ref directBytes, ref directFiles);
+                        if (directBytes > 0) bucketBytes.AddOrUpdate(rootItem, directBytes, (k, old) => old + directBytes);
+                        if (directFiles > 0) bucketFiles.AddOrUpdate(rootItem, directFiles, (k, old) => old + directFiles);
+
+                        foreach (string s in subs)
+                        {
+                            string sn = Path.GetFileName(s);
+                            if (string.Equals(sn, "WinSxS", StringComparison.OrdinalIgnoreCase)) continue;
+                            workItems.Add(Tuple.Create(rootItem, disp, s));
+                        }
+                    }
+                }
+                catch { }
+
+                if (!expanded)
+                {
+                    workItems.Add(Tuple.Create(rootItem, disp, rootItem));
+                }
+            }
+
+            int completed = 0;
+            int totalWork = Math.Max(1, workItems.Count);
+
+            ParallelOptions pOpts = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(8, Math.Max(2, Environment.ProcessorCount)),
+                CancellationToken = token
+            };
+
+            try
+            {
+                Parallel.ForEach(workItems, pOpts, delegate(Tuple<string, string, string> item)
+                {
+                    if (token.IsCancellationRequested) return;
+                    long dirBytes = 0;
+                    int dirFiles = 0;
+                    ScanRadarDirectoryTree(item.Item3, minLargeFileBytes, largeFiles, ref dirBytes, ref dirFiles, token);
+
+                    if (dirBytes > 0) bucketBytes.AddOrUpdate(item.Item1, dirBytes, (k, old) => old + dirBytes);
+                    if (dirFiles > 0) bucketFiles.AddOrUpdate(item.Item1, dirFiles, (k, old) => old + dirFiles);
+
+                    int done = Interlocked.Increment(ref completed);
+                    if (onProgress != null && (done == totalWork || done % 3 == 0))
+                        onProgress("空间透视：" + Path.GetFileName(item.Item3), Math.Min(96, (done * 96) / totalWork));
+                });
+            }
+            catch (OperationCanceledException) { }
+
+            List<DiskFolderStat> folderStats = new List<DiskFolderStat>();
+            foreach (KeyValuePair<string, long> kv in bucketBytes)
+            {
+                if (kv.Value <= 0) continue;
+                string disp;
+                if (!bucketDisplay.TryGetValue(kv.Key, out disp)) disp = kv.Key;
+                int fCnt;
+                bucketFiles.TryGetValue(kv.Key, out fCnt);
+                folderStats.Add(new DiskFolderStat
+                {
+                    FolderPath = kv.Key,
+                    FolderName = disp,
+                    SizeBytes = kv.Value,
+                    FileCount = fCnt
+                });
+            }
+
+            List<DiskFolderStat> topFolders = folderStats
+                .OrderByDescending(f => f.SizeBytes)
+                .Take(25)
+                .ToList();
+
+            long maxFolder = topFolders.Count > 0 ? Math.Max(1L, topFolders[0].SizeBytes) : 1L;
+            long denom = result.DriveUsedBytes > 0 ? result.DriveUsedBytes : maxFolder;
+            foreach (DiskFolderStat fs in topFolders)
+            {
+                fs.PercentOfMax = Math.Min(100.0, (fs.SizeBytes * 100.0) / maxFolder);
+                double pctDrive = Math.Min(100.0, (fs.SizeBytes * 100.0) / denom);
+                fs.PercentText = string.Format("{0:F1}%", pctDrive);
+            }
+
+            List<DiskLargeFileEntry> topFiles = largeFiles
+                .OrderByDescending(f => f.SizeBytes)
+                .Take(60)
+                .ToList();
+
+            result.TopFolders = topFolders;
+            result.TopLargeFiles = topFiles;
+            result.Summary = string.Format(
+                "{0} 总容量 {1} · 已用 {2} · 剩余 {3} · 发现 {4} 个超过 {5} 的大文件",
+                root,
+                AppConfig.FormatSize(result.DriveTotalBytes),
+                AppConfig.FormatSize(result.DriveUsedBytes),
+                AppConfig.FormatSize(result.DriveFreeBytes),
+                topFiles.Count,
+                AppConfig.FormatSize(minLargeFileBytes));
+
+            if (onProgress != null) onProgress("空间透视完成", 100);
+            return result;
+        }
+
+        private static void ScanRadarDirectFilesOnly(
+            string dir,
+            long minLargeFileBytes,
+            ConcurrentBag<DiskLargeFileEntry> largeFiles,
+            ref long totalBytes,
+            ref int totalFiles)
+        {
+            string spec = Path.Combine(dir, "*");
+            if (spec.Length >= 248 && !spec.StartsWith(@"\\?\"))
+                spec = @"\\?\" + spec;
+
+            NativeMethods.WIN32_FIND_DATAW fd;
+            IntPtr h = NativeMethods.FindFirstFileExW(
+                spec, NativeMethods.FindExInfoBasic, out fd,
+                NativeMethods.FindExSearchNameMatch, IntPtr.Zero, NativeMethods.FIND_FIRST_EX_LARGE_FETCH);
+            if (h == NativeMethods.INVALID_HANDLE_VALUE) return;
+
+            try
+            {
+                do
+                {
+                    string name = fd.cFileName;
+                    if (string.IsNullOrEmpty(name) || name == "." || name == "..") continue;
+                    FileAttributes attr = (FileAttributes)fd.dwFileAttributes;
+                    if ((attr & FileAttributes.ReparsePoint) != 0 || (attr & FileAttributes.Directory) != 0) continue;
+
+                    long sz = fd.FileSize;
+                    totalBytes += sz;
+                    totalFiles++;
+                    if (sz >= minLargeFileBytes &&
+                        !name.Equals("pagefile.sys", StringComparison.OrdinalIgnoreCase) &&
+                        !name.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase) &&
+                        !name.Equals("swapfile.sys", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string ext = Path.GetExtension(name);
+                        DateTime dt = fd.LastWriteTimeUtc;
+                        largeFiles.Add(new DiskLargeFileEntry
+                        {
+                            FilePath = Path.Combine(dir, name),
+                            FileName = name,
+                            DirectoryPath = dir,
+                            Extension = string.IsNullOrEmpty(ext) ? "FILE" : ext.TrimStart('.').ToUpperInvariant(),
+                            SizeBytes = sz,
+                            LastWriteText = dt != DateTime.MinValue ? dt.ToLocalTime().ToString("yyyy-MM-dd") : "-"
+                        });
+                    }
+                } while (NativeMethods.FindNextFileW(h, out fd));
+            }
+            finally
+            {
+                NativeMethods.FindClose(h);
+            }
+        }
+
+        private static void ScanRadarDirectoryTree(
+            string rootDir,
+            long minLargeFileBytes,
+            ConcurrentBag<DiskLargeFileEntry> largeFiles,
+            ref long totalBytes,
+            ref int totalFiles,
+            CancellationToken token)
+        {
+            Stack<string> stack = new Stack<string>();
+            stack.Push(rootDir);
+
+            while (stack.Count > 0 && !token.IsCancellationRequested)
+            {
+                string cur = stack.Pop();
+                string spec = Path.Combine(cur, "*");
+                if (spec.Length >= 248 && !spec.StartsWith(@"\\?\"))
+                    spec = @"\\?\" + spec;
+
+                NativeMethods.WIN32_FIND_DATAW fd;
+                IntPtr h = NativeMethods.FindFirstFileExW(
+                    spec,
+                    NativeMethods.FindExInfoBasic,
+                    out fd,
+                    NativeMethods.FindExSearchNameMatch,
+                    IntPtr.Zero,
+                    NativeMethods.FIND_FIRST_EX_LARGE_FETCH);
+                if (h == NativeMethods.INVALID_HANDLE_VALUE) continue;
+
+                try
+                {
+                    do
+                    {
+                        if (token.IsCancellationRequested) break;
+                        string name = fd.cFileName;
+                        if (string.IsNullOrEmpty(name) || name == "." || name == "..") continue;
+
+                        FileAttributes attr = (FileAttributes)fd.dwFileAttributes;
+                        if ((attr & FileAttributes.ReparsePoint) != 0) continue;
+
+                        string fullPath = Path.Combine(cur, name);
+                        if ((attr & FileAttributes.Directory) != 0)
+                        {
+                            // 跳过 WinSxS 避免数万硬链接造成体积虚高与扫描卡顿
+                            if (name.Equals("WinSxS", StringComparison.OrdinalIgnoreCase)) continue;
+                            stack.Push(fullPath);
+                        }
+                        else
+                        {
+                            long sz = fd.FileSize;
+                            totalBytes += sz;
+                            totalFiles++;
+
+                            if (sz >= minLargeFileBytes)
+                            {
+                                string ext = Path.GetExtension(name);
+                                if (!name.Equals("pagefile.sys", StringComparison.OrdinalIgnoreCase) &&
+                                    !name.Equals("hiberfil.sys", StringComparison.OrdinalIgnoreCase) &&
+                                    !name.Equals("swapfile.sys", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    DateTime dt = fd.LastWriteTimeUtc;
+                                    largeFiles.Add(new DiskLargeFileEntry
+                                    {
+                                        FilePath = fullPath,
+                                        FileName = name,
+                                        DirectoryPath = cur,
+                                        Extension = string.IsNullOrEmpty(ext) ? "FILE" : ext.TrimStart('.').ToUpperInvariant(),
+                                        SizeBytes = sz,
+                                        LastWriteText = dt != DateTime.MinValue ? dt.ToLocalTime().ToString("yyyy-MM-dd") : "-"
+                                    });
+                                }
+                            }
+                        }
+                    } while (NativeMethods.FindNextFileW(h, out fd));
+                }
+                finally
+                {
+                    NativeMethods.FindClose(h);
+                }
+            }
         }
 
         private static void TryRemoveEmptyParentDirs(List<JunkDetailEntry> entries)

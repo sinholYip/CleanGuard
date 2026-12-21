@@ -10,7 +10,7 @@ namespace CleanGuard.Services
     /// <summary>
     /// P2 自启防回弹守护盾：
     /// 基于 Win32 RegNotifyChangeKeyValue（事件驱动、平时 0% CPU 占用），
-    /// 实时守护用户已在清绒工具箱中禁止的启动项。一旦第三方软件偷偷重新改回允许自启，瞬间自动回滚并通知用户。
+    /// 实时守护用户已在 DAFT CLEAN 中禁止的启动项。一旦第三方软件偷偷重新改回允许自启，瞬间自动回滚并通知用户。
     /// </summary>
     public class StartupGuardService : IDisposable
     {
@@ -94,7 +94,7 @@ namespace CleanGuard.Services
                 }
             });
             t.IsBackground = true;
-            t.Name = "CleanGuard_RegWatch_" + label;
+            t.Name = "DAFT_CLEAN_RegWatch_" + label;
             _watchThreads.Add(t);
             t.Start();
         }

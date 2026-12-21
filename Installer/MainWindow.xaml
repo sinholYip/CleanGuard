@@ -1,0 +1,138 @@
+<Window x:Class="CleanGuardSetup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DAFT CLEAN 安装向导"
+        Width="560"
+        Height="445"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        FontFamily="Microsoft YaHei UI">
+
+    <Border Background="#0B1120" BorderBrush="#263B6B" BorderThickness="1" CornerRadius="14">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="116"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶部品牌英雄区（支持拖拽移动窗口） -->
+            <Border Grid.Row="0" Background="#070B14" BorderBrush="#1B2A4A" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid Margin="24,18,18,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Image Grid.Column="0" Source="pack://application:,,,/Assets/app_icon.png"
+                           Width="52" Height="52"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           VerticalAlignment="Center"/>
+
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TxtBrandTitle" Text="DAFT CLEAN" FontSize="21" FontWeight="Bold" Foreground="#F8FAFC"/>
+                            <Border Background="#220F52FF" BorderBrush="#550F52FF" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="v2.1.0 · x64" Foreground="#93C5FD" FontSize="10.5" FontFamily="Consolas"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtBrandSubtitle" Text="五合一轻量级 Windows 清理、软件卸载、断网急救与弹窗防护套件"
+                                   Foreground="#94A3B8" FontSize="11.5" Margin="0,5,0,0"/>
+                        <WrapPanel Margin="0,7,0,0">
+                            <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0">
+                                <TextBlock Text="垃圾清理 &amp; 空间透视" Foreground="#CBD5E1" FontSize="10"/>
+                            </Border>
+                            <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0">
+                                <TextBlock Text="启动防回弹" Foreground="#CBD5E1" FontSize="10"/>
+                            </Border>
+                            <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0">
+                                <TextBlock Text="弹窗拦截" Foreground="#CBD5E1" FontSize="10"/>
+                            </Border>
+                            <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,6,0">
+                                <TextBlock Text="假断网哨兵" Foreground="#CBD5E1" FontSize="10"/>
+                            </Border>
+                            <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="4" Padding="6,1">
+                                <TextBlock Text="深度软件卸载" Foreground="#D9FF00" FontSize="10"/>
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <Button Grid.Column="2" Content="✕" Width="28" Height="28" VerticalAlignment="Top"
+                            Background="Transparent" Foreground="#94A3B8" BorderThickness="0" FontSize="13" Cursor="Hand"
+                            Click="BtnClose_Click"/>
+                </Grid>
+            </Border>
+
+            <!-- 中间主内容区：安装配置视图 -->
+            <StackPanel x:Name="PanelInstallConfig" Grid.Row="1" Margin="26,20,26,10">
+                <TextBlock Text="安装目录" Foreground="#CBD5E1" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                <Grid Margin="0,0,0,18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="86"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TbInstallDir" Grid.Column="0" Height="34" Padding="10,0"
+                             VerticalContentAlignment="Center"
+                             Background="#070B14" Foreground="#F8FAFC" BorderBrush="#263B6B" BorderThickness="1" FontSize="12.5"/>
+                    <Button Grid.Column="1" Content="浏览..." Height="34" Margin="8,0,0,0" Style="{StaticResource SetupOutlineBtn}" Click="BtnBrowse_Click"/>
+                </Grid>
+
+                <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="16,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <CheckBox x:Name="ChkDesktopShortcut" Grid.Row="0" Grid.Column="0" Content="创建桌面快捷方式" IsChecked="True" Foreground="#E2E8F0" FontSize="12.5" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="ChkStartMenu" Grid.Row="0" Grid.Column="1" Content="创建开始菜单快捷方式" IsChecked="True" Foreground="#E2E8F0" FontSize="12.5" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="ChkAutoStart" Grid.Row="1" Grid.Column="0" Content="开机高权限静默自启（免 UAC）" IsChecked="True" Foreground="#E2E8F0" FontSize="12.5"/>
+                        <CheckBox x:Name="ChkLaunchNow" Grid.Row="1" Grid.Column="1" Content="安装完成后立即运行" IsChecked="True" Foreground="#E2E8F0" FontSize="12.5"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="零内核驱动 · 与 Windows Defender 和平共存 · 随时可通过控制面板或开始菜单完整卸载"
+                           Foreground="#64748B" FontSize="11" Margin="2,14,0,0"/>
+            </StackPanel>
+
+            <!-- 中间主内容区：卸载确认视图 -->
+            <StackPanel x:Name="PanelUninstallConfig" Grid.Row="1" Margin="26,24,26,10" Visibility="Collapsed">
+                <TextBlock Text="卸载 DAFT CLEAN" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
+                <TextBlock x:Name="TxtUninstallDirHint" Text="将移除程序文件、快捷方式、开机自启任务及控制面板卸载条目。" Foreground="#94A3B8" FontSize="12.5" Margin="0,8,0,16" TextWrapping="Wrap"/>
+
+                <Border Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="16,14">
+                    <CheckBox x:Name="ChkPurgeUserData"
+                              Content="同时删除本地用户配置、自定义弹窗规则、快照与时光机备份 (%LocalAppData%\DAFT CLEAN)"
+                              Foreground="#E2E8F0" FontSize="12" IsChecked="False"/>
+                </Border>
+            </StackPanel>
+
+            <!-- 中间主内容区：进度与完成视图 -->
+            <StackPanel x:Name="PanelProgress" Grid.Row="1" Margin="26,34,26,10" Visibility="Collapsed" VerticalAlignment="Center">
+                <TextBlock x:Name="TxtProgressTitle" Text="正在安装 DAFT CLEAN..." FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
+                <TextBlock x:Name="TxtProgressStatus" Text="正在准备安装环境..." FontSize="12.5" Foreground="#94A3B8" Margin="0,8,0,16" TextWrapping="Wrap"/>
+                <ProgressBar x:Name="PbSetup" Height="8" Minimum="0" Maximum="100" Value="0" Background="#16213A" Foreground="#0F52FF" BorderThickness="0"/>
+                <TextBlock x:Name="TxtProgressDetail" Text="" FontSize="11.5" Foreground="#6EE7B7" Margin="0,14,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <!-- 底部按钮栏 -->
+            <Border Grid.Row="2" Background="#080D1A" BorderBrush="#1B2A4A" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="24,14">
+                <Grid>
+                    <TextBlock x:Name="TxtFooterNote" Text="支持静默安装参数：/S" Foreground="#475569" FontSize="11" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="BtnSecondary" Content="取消" Width="88" Height="36" Margin="0,0,10,0" Style="{StaticResource SetupOutlineBtn}" Click="BtnClose_Click"/>
+                        <Button x:Name="BtnPrimary" Content="立即安装" Width="138" Height="36" Style="{StaticResource SetupPrimaryBtn}" Click="BtnPrimary_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

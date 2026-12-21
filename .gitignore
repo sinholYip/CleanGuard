@@ -9,3 +9,5 @@ obj/
 
 # Keep root prebuilt CleanGuard.exe optional or distributed via GitHub Releases
 CleanGuard.exe
+Installer/Payload/
+dist/

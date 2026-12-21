@@ -147,49 +147,56 @@ namespace CleanGuard.Core
                 {
                     string type = rec.ContainsKey("Type") ? rec["Type"] : "";
                     string keyPath = rec.ContainsKey("Key") ? rec["Key"] : "";
+                    string hiveView = rec.ContainsKey("HiveView") ? rec["HiveView"] : "";
                     string subPath;
-                    RegistryKey hive = ParseHive(keyPath, out subPath);
-                    if (hive == null || string.IsNullOrEmpty(subPath))
+                    RegistryKey hiveBase = OpenBaseHiveForRestore(keyPath, hiveView, out subPath);
+                    if (hiveBase == null || string.IsNullOrEmpty(subPath))
                     {
                         failed++;
                         continue;
                     }
 
-                    if (string.Equals(type, "Value", StringComparison.OrdinalIgnoreCase))
+                    using (hiveBase)
                     {
-                        string valName = rec.ContainsKey("ValueName") ? rec["ValueName"] : "";
-                        string oldData = rec.ContainsKey("OldData") ? rec["OldData"] : "";
-                        using (RegistryKey k = hive.CreateSubKey(subPath))
+                        if (string.Equals(type, "Value", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (k != null)
+                            string valName = rec.ContainsKey("ValueName") ? rec["ValueName"] : "";
+                            string oldData = rec.ContainsKey("OldData") ? rec["OldData"] : "";
+                            string valKindStr = rec.ContainsKey("ValueKind") ? rec["ValueKind"] : "String";
+                            using (RegistryKey k = hiveBase.CreateSubKey(subPath))
                             {
-                                k.SetValue(valName, oldData, RegistryValueKind.String);
-                                restored++;
-                            }
-                            else
-                            {
-                                failed++;
+                                if (k != null)
+                                {
+                                    WriteTypedRegistryValue(k, valName, oldData, valKindStr);
+                                    restored++;
+                                }
+                                else
+                                {
+                                    failed++;
+                                }
                             }
                         }
-                    }
-                    else if (string.Equals(type, "Key", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using (RegistryKey k = hive.CreateSubKey(subPath))
+                        else if (string.Equals(type, "Key", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (k != null)
+                            using (RegistryKey k = hiveBase.CreateSubKey(subPath))
                             {
-                                foreach (KeyValuePair<string, string> kv in rec)
+                                if (k != null)
                                 {
-                                    if (!kv.Key.StartsWith("Val_", StringComparison.Ordinal)) continue;
-                                    string vn = kv.Key.Substring(4);
-                                    if (vn == "(Default)") vn = "";
-                                    k.SetValue(vn, kv.Value ?? "", RegistryValueKind.String);
+                                    foreach (KeyValuePair<string, string> kv in rec)
+                                    {
+                                        if (!kv.Key.StartsWith("Val_", StringComparison.Ordinal)) continue;
+                                        string rawVn = kv.Key.Substring(4);
+                                        string vn = (rawVn == "(Default)") ? "" : rawVn;
+                                        string kindKey = "Kind_" + rawVn;
+                                        string kindStr = rec.ContainsKey(kindKey) ? rec[kindKey] : "String";
+                                        WriteTypedRegistryValue(k, vn, kv.Value ?? "", kindStr);
+                                    }
+                                    restored++;
                                 }
-                                restored++;
-                            }
-                            else
-                            {
-                                failed++;
+                                else
+                                {
+                                    failed++;
+                                }
                             }
                         }
                     }
@@ -318,19 +325,100 @@ namespace CleanGuard.Core
             }
         }
 
-        private static RegistryKey ParseHive(string fullPath, out string subPath)
+        public static string SerializeRegistryValueData(object rawVal, RegistryValueKind kind)
+        {
+            if (rawVal == null) return string.Empty;
+            if (kind == RegistryValueKind.Binary)
+            {
+                byte[] bytes = rawVal as byte[];
+                return bytes != null ? Convert.ToBase64String(bytes) : string.Empty;
+            }
+            if (kind == RegistryValueKind.MultiString)
+            {
+                string[] arr = rawVal as string[];
+                return arr != null ? string.Join("\u001F", arr) : Convert.ToString(rawVal);
+            }
+            return Convert.ToString(rawVal);
+        }
+
+        private static void WriteTypedRegistryValue(RegistryKey key, string valueName, string serializedData, string kindStr)
+        {
+            RegistryValueKind kind;
+            if (!Enum.TryParse<RegistryValueKind>(kindStr ?? "String", true, out kind))
+                kind = RegistryValueKind.String;
+
+            try
+            {
+                if (kind == RegistryValueKind.DWord)
+                {
+                    int dv;
+                    if (int.TryParse(serializedData, out dv))
+                    {
+                        key.SetValue(valueName, dv, RegistryValueKind.DWord);
+                        return;
+                    }
+                    uint uv;
+                    if (uint.TryParse(serializedData, out uv))
+                    {
+                        key.SetValue(valueName, unchecked((int)uv), RegistryValueKind.DWord);
+                        return;
+                    }
+                }
+                else if (kind == RegistryValueKind.QWord)
+                {
+                    long qv;
+                    if (long.TryParse(serializedData, out qv))
+                    {
+                        key.SetValue(valueName, qv, RegistryValueKind.QWord);
+                        return;
+                    }
+                }
+                else if (kind == RegistryValueKind.Binary)
+                {
+                    byte[] bytes = string.IsNullOrEmpty(serializedData)
+                        ? new byte[0]
+                        : Convert.FromBase64String(serializedData);
+                    key.SetValue(valueName, bytes, RegistryValueKind.Binary);
+                    return;
+                }
+                else if (kind == RegistryValueKind.MultiString)
+                {
+                    string[] arr = string.IsNullOrEmpty(serializedData)
+                        ? new string[0]
+                        : serializedData.Split(new char[] { '\u001F' });
+                    key.SetValue(valueName, arr, RegistryValueKind.MultiString);
+                    return;
+                }
+                else if (kind == RegistryValueKind.ExpandString)
+                {
+                    key.SetValue(valueName, serializedData ?? "", RegistryValueKind.ExpandString);
+                    return;
+                }
+            }
+            catch { }
+
+            key.SetValue(valueName, serializedData ?? "", RegistryValueKind.String);
+        }
+
+        private static RegistryKey OpenBaseHiveForRestore(string fullPath, string hiveView, out string subPath)
         {
             subPath = string.Empty;
             if (string.IsNullOrWhiteSpace(fullPath)) return null;
+
+            RegistryView view = string.Equals(hiveView, "HKLM32", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(hiveView, "HKCU32", StringComparison.OrdinalIgnoreCase)
+                ? RegistryView.Registry32
+                : RegistryView.Registry64;
+
             if (fullPath.StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase))
             {
                 subPath = fullPath.Substring(5);
-                return Registry.CurrentUser;
+                return RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view);
             }
             if (fullPath.StartsWith(@"HKLM\", StringComparison.OrdinalIgnoreCase))
             {
                 subPath = fullPath.Substring(5);
-                return Registry.LocalMachine;
+                return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
             }
             return null;
         }

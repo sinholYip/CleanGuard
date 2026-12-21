@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using CleanGuard.Core;
+using CleanGuard.Modules.AppUninstaller;
 using CleanGuard.Modules.JunkCleaner;
 using CleanGuard.Modules.NetworkRepair;
 using CleanGuard.Modules.PopupBlocker;
@@ -27,6 +28,7 @@ namespace CleanGuard.Views
         private readonly JunkCleanerEngine _junkEngine = new JunkCleanerEngine();
         private readonly StartupManagerEngine _startupEngine = new StartupManagerEngine();
         private readonly NetworkRepairEngine _netEngine = new NetworkRepairEngine();
+        private readonly AppUninstallerEngine _uninstallEngine = new AppUninstallerEngine();
 
         private readonly ObservableCollection<JunkRuleGroup> _junkGroups = new ObservableCollection<JunkRuleGroup>();
         private List<StartupEntry> _allStartupEntries = new List<StartupEntry>();
@@ -34,10 +36,24 @@ namespace CleanGuard.Views
         private readonly ObservableCollection<PopupRule> _filteredPopupRules = new ObservableCollection<PopupRule>();
         private readonly ObservableCollection<PopupWindowRecord> _filteredPopupRecords = new ObservableCollection<PopupWindowRecord>();
         private readonly ObservableCollection<NetworkDiagItem> _netDiagItems = new ObservableCollection<NetworkDiagItem>();
+        private List<InstalledAppEntry> _desktopApps = new List<InstalledAppEntry>();
+        private List<InstalledAppEntry> _storeApps = new List<InstalledAppEntry>();
+        private readonly ObservableCollection<InstalledAppEntry> _filteredUninstallApps = new ObservableCollection<InstalledAppEntry>();
+        private readonly ObservableCollection<DiskFolderStat> _radarFolders = new ObservableCollection<DiskFolderStat>();
+        private readonly ObservableCollection<DiskLargeFileEntry> _radarLargeFiles = new ObservableCollection<DiskLargeFileEntry>();
 
         private CancellationTokenSource _junkCts;
+        private CancellationTokenSource _radarCts;
+        private CancellationTokenSource _appSizeCts;
+        private System.Threading.Timer _trayTrimTimer;
+        private System.Windows.Threading.DispatcherTimer _uninstallElapsedTimer;
+        private Stopwatch _uninstallStopwatch;
         private bool _isJunkBusy;
+        private bool _isRadarBusy;
         private bool _startupLoadedOnce;
+        private bool _uninstallDesktopLoadedOnce;
+        private bool _uninstallStoreLoadedOnce;
+        private bool _isUninstallBusy;
 
         private CancellationTokenSource _netCts;
         private bool _isNetBusy;
@@ -72,7 +88,12 @@ namespace CleanGuard.Views
             LbPopupRules.ItemsSource = _filteredPopupRules;
             LbPopupRecords.ItemsSource = _filteredPopupRecords;
             LbNetItems.ItemsSource = _netDiagItems;
+            LbUninstallApps.ItemsSource = _filteredUninstallApps;
+            LbRadarFolders.ItemsSource = _radarFolders;
+            LbRadarLargeFiles.ItemsSource = _radarLargeFiles;
             LbDrawerItems.ItemsSource = _drawerRows;
+
+            PopulateRadarDrives();
 
             foreach (NetworkDiagItem ni in _netEngine.CreateDiagnosticChecklist())
                 _netDiagItems.Add(ni);
@@ -81,7 +102,7 @@ namespace CleanGuard.Views
             RefreshJunkIgnoreCount();
             RefreshPopupAllViews();
 
-            if (initialTab >= 0 && initialTab <= 4)
+            if (initialTab >= 0 && initialTab <= 5)
                 SwitchToTab(initialTab);
         }
 
@@ -109,14 +130,14 @@ namespace CleanGuard.Views
                 {
                     if (AppConfig.Current.AutoBlockPopups)
                     {
-                        DotGuardStatus.Fill = new SolidColorBrush(Color.FromRgb(10, 10, 11));
+                        DotGuardStatus.Fill = new SolidColorBrush(Color.FromRgb(217, 255, 0));
                         DotGuardStatus.Stroke = null;
                         DotGuardStatus.StrokeThickness = 0;
                     }
                     else
                     {
                         DotGuardStatus.Fill = Brushes.Transparent;
-                        DotGuardStatus.Stroke = new SolidColorBrush(Color.FromRgb(161, 161, 170));
+                        DotGuardStatus.Stroke = new SolidColorBrush(Color.FromRgb(100, 116, 139));
                         DotGuardStatus.StrokeThickness = 1.5;
                     }
                 }
@@ -167,7 +188,7 @@ namespace CleanGuard.Views
         public void SwitchToTab(int tabIndex)
         {
             if (!_isUiReady || PageJunk == null) return;
-            RadioButton[] navs = new RadioButton[] { NavJunk, NavStartup, NavPopup, NavNetwork, NavSettings };
+            RadioButton[] navs = new RadioButton[] { NavJunk, NavStartup, NavPopup, NavNetwork, NavUninstall, NavSettings };
             if (tabIndex >= 0 && tabIndex < navs.Length)
                 navs[tabIndex].IsChecked = true;
 
@@ -175,7 +196,8 @@ namespace CleanGuard.Views
             PageStartup.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             PagePopup.Visibility = tabIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
             PageNetwork.Visibility = tabIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-            PageSettings.Visibility = tabIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+            PageUninstall.Visibility = tabIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+            PageSettings.Visibility = tabIndex == 5 ? Visibility.Visible : Visibility.Collapsed;
             ModalDrawerOverlay.Visibility = Visibility.Collapsed;
             SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
 
@@ -187,6 +209,11 @@ namespace CleanGuard.Views
             else if (tabIndex == 2)
             {
                 RefreshPopupAllViews();
+            }
+            else if (tabIndex == 4 && !_uninstallDesktopLoadedOnce)
+            {
+                _uninstallDesktopLoadedOnce = true;
+                ReloadUninstallAppsAsync(false);
             }
         }
 
@@ -207,7 +234,8 @@ namespace CleanGuard.Views
             int curTab = NavStartup.IsChecked == true ? 1 :
                          NavPopup.IsChecked == true ? 2 :
                          NavNetwork.IsChecked == true ? 3 :
-                         NavSettings.IsChecked == true ? 4 : 0;
+                         NavUninstall.IsChecked == true ? 4 :
+                         NavSettings.IsChecked == true ? 5 : 0;
 
             if (PrivilegeHelper.RestartAsAdministrator("--tab=" + curTab))
             {
@@ -218,7 +246,8 @@ namespace CleanGuard.Views
         private void BtnHideToTray_Click(object sender, RoutedEventArgs e)
         {
             Hide();
-            _app.Tray.ShowNotification("清绒工具箱正在后台守护", "弹窗实时拦截已常驻系统托盘，按 Ctrl+Alt+B 可随时截图拦截弹窗。", System.Windows.Forms.ToolTipIcon.Info);
+            ScheduleTrayMemoryTrim();
+            _app.Tray.ShowNotification("DAFT CLEAN 正在后台守护", "弹窗实时拦截已常驻系统托盘，按 Ctrl+Alt+B 可随时截图拦截弹窗。", System.Windows.Forms.ToolTipIcon.Info);
         }
 
         private void MainWindow_Closing(object sender, CancelEventArgs e)
@@ -227,11 +256,34 @@ namespace CleanGuard.Views
             {
                 e.Cancel = true;
                 Hide();
+                ScheduleTrayMemoryTrim();
             }
             else
             {
                 _app.ExitApplicationCompletely();
             }
+        }
+
+        private void ScheduleTrayMemoryTrim()
+        {
+            try
+            {
+                if (_trayTrimTimer != null) _trayTrimTimer.Dispose();
+                _trayTrimTimer = new System.Threading.Timer(delegate
+                {
+                    try
+                    {
+                        bool hidden = false;
+                        Dispatcher.Invoke(new Action(delegate()
+                        {
+                            hidden = !IsVisible || WindowState == WindowState.Minimized;
+                        }));
+                        if (hidden) NativeMethods.TrimWorkingSetMemory();
+                    }
+                    catch { }
+                }, null, 3000, Timeout.Infinite);
+            }
+            catch { }
         }
 
         private void BtnWinMinimize_Click(object sender, RoutedEventArgs e)
@@ -298,10 +350,21 @@ namespace CleanGuard.Views
                     e.Handled = true;
                     return;
                 }
+                if (TbUninstallSearch != null && TbUninstallSearch.IsKeyboardFocused && !string.IsNullOrEmpty(TbUninstallSearch.Text))
+                {
+                    TbUninstallSearch.Text = "";
+                    e.Handled = true;
+                    return;
+                }
             }
             else if (e.Key == Key.F5 && PageStartup.Visibility == Visibility.Visible)
             {
                 ReloadStartupEntriesAsync();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F5 && PageUninstall.Visibility == Visibility.Visible)
+            {
+                ReloadUninstallAppsAsync(TabUninstallStore.IsChecked == true);
                 e.Handled = true;
             }
             else if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
@@ -320,12 +383,19 @@ namespace CleanGuard.Views
                         TbPopupRuleSearch.SelectAll();
                         e.Handled = true;
                     }
+                    else if (PageUninstall.Visibility == Visibility.Visible)
+                    {
+                        TbUninstallSearch.Focus();
+                        TbUninstallSearch.SelectAll();
+                        e.Handled = true;
+                    }
                 }
                 else if (e.Key == Key.D1) { SwitchToTab(0); e.Handled = true; }
                 else if (e.Key == Key.D2) { SwitchToTab(1); e.Handled = true; }
                 else if (e.Key == Key.D3) { SwitchToTab(2); e.Handled = true; }
                 else if (e.Key == Key.D4) { SwitchToTab(3); e.Handled = true; }
                 else if (e.Key == Key.D5) { SwitchToTab(4); e.Handled = true; }
+                else if (e.Key == Key.D6) { SwitchToTab(5); e.Handled = true; }
             }
         }
 
@@ -393,20 +463,33 @@ namespace CleanGuard.Views
             BtnJunkClean.IsEnabled = false;
             TxtJunkHeadline.Text = "正在扫描系统与软件垃圾...";
 
+            long lastProgressMs = -100;
             Stopwatch scanSw = Stopwatch.StartNew();
             Task.Run(delegate()
             {
-                List<JunkRuleGroup> scanned = _junkEngine.Scan(
-                    cats,
-                    delegate(string msg, int pct)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate()
+                List<JunkRuleGroup> scanned = null;
+                string scanErr = null;
+                try
+                {
+                    scanned = _junkEngine.Scan(
+                        cats,
+                        delegate(string msg, int pct)
                         {
-                            TxtJunkSubtitle.Text = msg;
-                            PbJunkProgress.Value = pct;
-                        }));
-                    },
-                    token);
+                            long nowMs = scanSw.ElapsedMilliseconds;
+                            if (pct < 100 && nowMs - Interlocked.Read(ref lastProgressMs) < 80) return;
+                            Interlocked.Exchange(ref lastProgressMs, nowMs);
+                            Dispatcher.BeginInvoke(new Action(delegate()
+                            {
+                                TxtJunkSubtitle.Text = msg;
+                                PbJunkProgress.Value = pct;
+                            }));
+                        },
+                        token);
+                }
+                catch (Exception ex)
+                {
+                    scanErr = ex.Message;
+                }
                 scanSw.Stop();
                 double elapsedSec = Math.Max(0.1, scanSw.Elapsed.TotalSeconds);
 
@@ -415,6 +498,15 @@ namespace CleanGuard.Views
                     _isJunkBusy = false;
                     BtnJunkScan.Content = "重新扫描";
                     PbJunkProgress.Visibility = Visibility.Collapsed;
+
+                    if (scanErr != null || scanned == null)
+                    {
+                        EmptyJunkHint.Visibility = Visibility.Visible;
+                        TxtJunkHeadline.Text = "扫描中断或遇到异常";
+                        TxtJunkSubtitle.Text = string.IsNullOrEmpty(scanErr) ? "已取消扫描" : ("扫描异常：" + scanErr);
+                        BtnJunkClean.IsEnabled = false;
+                        return;
+                    }
 
                     foreach (JunkRuleGroup g in scanned)
                     {
@@ -505,9 +597,24 @@ namespace CleanGuard.Views
 
                     TxtJunkHeadline.Text = string.Format("清理完成！共释放 {0} 磁盘空间，清理 {1} 项",
                         AppConfig.FormatSize(report.FreedBytes), report.CleanedItems);
-                    TxtJunkSubtitle.Text = report.SkippedLockedItems > 0
-                        ? string.Format("已自动跳过 {0} 个正在被运行中程序占用的文件", report.SkippedLockedItems)
-                        : "所有选中垃圾均已安全清理完毕";
+                    if (report.DeferredRebootItems > 0 && report.SkippedLockedItems > 0)
+                    {
+                        TxtJunkSubtitle.Text = string.Format("另有 {0} 个占用文件已登记重启后自动删除，{1} 项跳过",
+                            report.DeferredRebootItems, report.SkippedLockedItems);
+                    }
+                    else if (report.DeferredRebootItems > 0)
+                    {
+                        TxtJunkSubtitle.Text = string.Format("另有 {0} 个正在被占用的临时文件已登记「下次重启自动删除」",
+                            report.DeferredRebootItems);
+                    }
+                    else if (report.SkippedLockedItems > 0)
+                    {
+                        TxtJunkSubtitle.Text = string.Format("已自动跳过 {0} 个正在被运行中程序占用的文件", report.SkippedLockedItems);
+                    }
+                    else
+                    {
+                        TxtJunkSubtitle.Text = "所有选中垃圾均已安全清理完毕";
+                    }
 
                     UpdateJunkSelectionBanner();
                 }));
@@ -965,12 +1072,12 @@ namespace CleanGuard.Views
                 BtnClearPopupSearch.Visibility = string.IsNullOrEmpty(kw) ? Visibility.Collapsed : Visibility.Visible;
 
             _filteredPopupRules.Clear();
-            foreach (PopupRule r in _app.PopupEngine.Rules)
+            foreach (PopupRule r in _app.PopupEngine.GetRulesSnapshot())
             {
                 if (hideZero && r.BlockCount <= 0) continue;
                 if (!string.IsNullOrEmpty(kw))
                 {
-                    string hay = (r.Name + " " + r.ProcessName + " " + r.ClassName + " " + r.TitleKeyword);
+                    string hay = (r.GroupName + " " + r.Name + " " + r.ProcessName + " " + r.PathKeyword + " " + r.ClassName + " " + r.TitleKeyword + " " + r.ExcludeTitleKeyword);
                     if (hay.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 }
                 _filteredPopupRules.Add(r);
@@ -1026,7 +1133,7 @@ namespace CleanGuard.Views
             DateTime cutoff = daysFilter > 0 ? DateTime.Now.AddDays(-daysFilter) : DateTime.MinValue;
 
             _filteredPopupRecords.Clear();
-            foreach (PopupWindowRecord rec in _app.PopupEngine.WindowRecords)
+            foreach (PopupWindowRecord rec in _app.PopupEngine.GetRecordsSnapshot())
             {
                 if (daysFilter > 0 && new DateTime(rec.TimestampTicks) < cutoff) continue;
                 if (posFilter >= 0 && (int)rec.Region != posFilter) continue;
@@ -1140,9 +1247,9 @@ namespace CleanGuard.Views
         {
             Microsoft.Win32.SaveFileDialog sfd = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "导出清绒弹窗拦截规则包",
+                Title = "导出 DAFT CLEAN 弹窗拦截规则包",
                 Filter = "JSON 规则包 (*.json)|*.json",
-                FileName = string.Format("CleanGuard_PopupRules_{0:yyyyMMdd}.json", DateTime.Now)
+                FileName = string.Format("DAFT_CLEAN_PopupRules_{0:yyyyMMdd}.json", DateTime.Now)
             };
             if (sfd.ShowDialog() == true)
             {
@@ -1258,6 +1365,31 @@ namespace CleanGuard.Views
             Button btn = sender as Button;
             PopupWindowRecord rec = btn != null ? btn.Tag as PopupWindowRecord : null;
             if (rec == null) return;
+
+            // 若该记录是已被拦截的弹窗，点击直接提供「误杀一键停用该规则」
+            if (rec.WasBlocked)
+            {
+                string ruleLabel = string.IsNullOrWhiteSpace(rec.MatchedRuleName) ? "对应规则" : rec.MatchedRuleName;
+                MessageBoxResult mbr = MessageBox.Show(
+                    string.Format("怀疑 [{0}] 误拦截了您的正常窗口 [{1}] 吗？\n\n点击「是」立即停用该拦截规则；点击「否」保持启用。", ruleLabel, rec.DisplayTitle),
+                    "误杀一键停用规则", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (mbr == MessageBoxResult.Yes)
+                {
+                    PopupRule disabled;
+                    if (_app.PopupEngine.DisableRuleByIdOrName(rec.MatchedRuleId, rec.MatchedRuleName, out disabled))
+                    {
+                        RefreshPopupAllViews();
+                        TxtTopStatusBanner.Text = "已一键停用规则：" + disabled.Name + "（如需微调排除词可在规则库中编辑）";
+                        MessageBox.Show("已停用规则 [" + disabled.Name + "]，今后将不再拦截此类窗口。",
+                            "已停用规则", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                    else
+                    {
+                        MessageBox.Show("未在当前规则库中找到该规则（可能已被删除或重命名）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                    }
+                }
+                return;
+            }
 
             InspectedWindowInfo picked = new InspectedWindowInfo
             {
@@ -1618,9 +1750,9 @@ namespace CleanGuard.Views
 
         private void BtnCreateDesktopShortcut_Click(object sender, RoutedEventArgs e)
         {
-            if (ShortcutHelper.CreateDesktopShortcut("清绒工具箱", "垃圾清理 · 启动项管理 · 弹窗拦截 · 断网修复"))
+            if (ShortcutHelper.CreateDesktopShortcut("DAFT CLEAN", "垃圾清理 · 启动项管理 · 弹窗拦截 · 断网修复"))
             {
-                MessageBox.Show("已在桌面成功创建「清绒工具箱」快捷方式！", "成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("已在桌面成功创建「DAFT CLEAN」快捷方式！", "成功", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else
             {
@@ -1773,6 +1905,856 @@ namespace CleanGuard.Views
                 }
                 _drawerRows.Clear();
                 UpdateDrawerEmptyState();
+            }
+        }
+
+        // ======================= 模块 4：软件卸载与残留深清（类 Geek Uninstaller） =======================
+
+        private void ReloadUninstallAppsAsync(bool storeMode)
+        {
+            if (_isUninstallBusy) return;
+            _isUninstallBusy = true;
+
+            bool showSys = ChkUninstallShowSystem != null && ChkUninstallShowSystem.IsChecked == true;
+            if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = false;
+            if (TxtEmptyUninstallTitle != null)
+                TxtEmptyUninstallTitle.Text = storeMode ? "正在枚举 Windows 商店应用 (AppX)..." : "正在极速扫描已安装桌面软件...";
+            if (TxtEmptyUninstallDesc != null)
+                TxtEmptyUninstallDesc.Text = storeMode ? "正在读取 AppxPackage 清单与图标，首次加载约需 2~3 秒" : "正在扫描 64/32 位程序注册表与安装路径";
+            if (_filteredUninstallApps.Count == 0 && EmptyUninstallHint != null)
+                EmptyUninstallHint.Visibility = Visibility.Visible;
+
+            Task.Run(delegate()
+            {
+                List<InstalledAppEntry> loaded = storeMode
+                    ? _uninstallEngine.LoadStoreApps(showSys)
+                    : _uninstallEngine.LoadDesktopApps(showSys);
+
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    if (storeMode)
+                    {
+                        _storeApps = loaded;
+                        _uninstallStoreLoadedOnce = true;
+                    }
+                    else
+                    {
+                        _desktopApps = loaded;
+                        _uninstallDesktopLoadedOnce = true;
+                    }
+
+                    _isUninstallBusy = false;
+                    if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = true;
+                    RefreshUninstallListAndCounts();
+
+                    // 后台异步补算缺失的桌面软件目录体积（解决部分软件注册表无 EstimatedSize 显示 "-" 的痛点）
+                    if (!storeMode)
+                    {
+                        StartAsyncDesktopSizeFill(_desktopApps);
+                    }
+                }));
+            });
+        }
+
+        private void StartAsyncDesktopSizeFill(List<InstalledAppEntry> snapshot)
+        {
+            try { if (_appSizeCts != null) _appSizeCts.Cancel(); } catch { }
+            _appSizeCts = new CancellationTokenSource();
+            CancellationToken token = _appSizeCts.Token;
+
+            Task.Run(delegate()
+            {
+                int updatedCount = 0;
+                _uninstallEngine.FillMissingDesktopAppSizes(snapshot, delegate(InstalledAppEntry app, long sz)
+                {
+                    Interlocked.Increment(ref updatedCount);
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        app.EstimatedSizeBytes = sz;
+                    }));
+                }, token);
+
+                if (updatedCount > 0 && !token.IsCancellationRequested)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        UpdateUninstallHeadlineSummary();
+                    }));
+                }
+            });
+        }
+
+        private void UpdateUninstallHeadlineSummary()
+        {
+            if (!_isUiReady || TabUninstallStore == null || TxtUninstallHeadline == null) return;
+            bool isStore = TabUninstallStore.IsChecked == true;
+            List<InstalledAppEntry> source = isStore ? _storeApps : _desktopApps;
+            long totalBytes = source.Sum(a => a.EstimatedSizeBytes);
+            TxtUninstallHeadline.Text = string.Format("共发现 {0} 款{1}（估算占用 {2}）",
+                source.Count,
+                isStore ? "商店应用" : "桌面软件",
+                AppConfig.FormatSize(totalBytes));
+
+            if (BtnCleanBrokenApps != null)
+            {
+                int brokenCnt = _desktopApps.Count(a => a.IsEntryBroken);
+                BtnCleanBrokenApps.Content = brokenCnt > 0
+                    ? string.Format("清无效条目 ({0})", brokenCnt)
+                    : "清无效条目";
+            }
+        }
+
+        private void RefreshUninstallListAndCounts()
+        {
+            if (!_isUiReady || TabUninstallDesktop == null || TbUninstallSearch == null) return;
+
+            TabUninstallDesktop.Content = string.Format("桌面软件 ({0})", _desktopApps.Count);
+            TabUninstallStore.Content = _uninstallStoreLoadedOnce
+                ? string.Format("商店应用 ({0})", _storeApps.Count)
+                : "商店应用";
+
+            bool isStore = TabUninstallStore.IsChecked == true;
+            List<InstalledAppEntry> source = isStore ? _storeApps : _desktopApps;
+
+            string kw = (TbUninstallSearch.Text ?? "").Trim();
+            if (BtnClearUninstallSearch != null)
+                BtnClearUninstallSearch.Visibility = string.IsNullOrEmpty(kw) ? Visibility.Collapsed : Visibility.Visible;
+
+            IEnumerable<InstalledAppEntry> query = source;
+            if (!string.IsNullOrEmpty(kw))
+            {
+                query = query.Where(a =>
+                    ((a.DisplayName ?? "") + " " + (a.Publisher ?? "") + " " + (a.InstallLocation ?? "") + " " + (a.PackageFamilyName ?? ""))
+                        .IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
+            }
+
+            string sortMode = "name";
+            ComboBoxItem sortItem = CbUninstallSort != null ? CbUninstallSort.SelectedItem as ComboBoxItem : null;
+            if (sortItem != null) sortMode = Convert.ToString(sortItem.Tag ?? "name");
+
+            if (sortMode == "size")
+                query = query.OrderByDescending(a => a.EstimatedSizeBytes).ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase);
+            else if (sortMode == "date")
+                query = query.OrderByDescending(a => a.InstallDateSortKey).ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase);
+            else
+                query = query.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase);
+
+            List<InstalledAppEntry> finalList = query.ToList();
+            _filteredUninstallApps.Clear();
+            foreach (InstalledAppEntry a in finalList)
+                _filteredUninstallApps.Add(a);
+
+            UpdateUninstallHeadlineSummary();
+
+            if (EmptyUninstallHint != null)
+            {
+                EmptyUninstallHint.Visibility = _filteredUninstallApps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (_filteredUninstallApps.Count == 0 && !_isUninstallBusy)
+                {
+                    TxtEmptyUninstallTitle.Text = string.IsNullOrEmpty(kw) ? "当前列表为空" : "没有匹配的软件";
+                    TxtEmptyUninstallDesc.Text = string.IsNullOrEmpty(kw)
+                        ? "点击右上角「刷新列表」重新扫描"
+                        : "尝试清空搜索关键词或切换「桌面软件 / 商店应用」标签";
+                }
+            }
+        }
+
+        private void UninstallSubTab_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isUiReady || TabUninstallStore == null) return;
+            bool isStore = TabUninstallStore.IsChecked == true;
+            if (isStore && !_uninstallStoreLoadedOnce)
+            {
+                ReloadUninstallAppsAsync(true);
+            }
+            else if (!isStore && !_uninstallDesktopLoadedOnce)
+            {
+                ReloadUninstallAppsAsync(false);
+            }
+            else
+            {
+                RefreshUninstallListAndCounts();
+            }
+        }
+
+        private void BtnRefreshUninstall_Click(object sender, RoutedEventArgs e)
+        {
+            ReloadUninstallAppsAsync(TabUninstallStore.IsChecked == true);
+        }
+
+        private void ChkUninstallShowSystem_Click(object sender, RoutedEventArgs e)
+        {
+            _uninstallDesktopLoadedOnce = false;
+            _uninstallStoreLoadedOnce = false;
+            ReloadUninstallAppsAsync(TabUninstallStore.IsChecked == true);
+        }
+
+        private void CbUninstallSort_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            RefreshUninstallListAndCounts();
+        }
+
+        private void TbUninstallSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            RefreshUninstallListAndCounts();
+        }
+
+        private void BtnClearUninstallSearch_Click(object sender, RoutedEventArgs e)
+        {
+            TbUninstallSearch.Text = "";
+            TbUninstallSearch.Focus();
+        }
+
+        private void LbUninstallApps_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            InstalledAppEntry app = LbUninstallApps.SelectedItem as InstalledAppEntry;
+            if (app != null) ExecuteStandardUninstallFlow(app);
+        }
+
+        private void BtnUninstallStandard_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            InstalledAppEntry app = btn != null ? btn.Tag as InstalledAppEntry : null;
+            if (app != null) ExecuteStandardUninstallFlow(app);
+        }
+
+        private void MenuUninstallStandard_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app != null) ExecuteStandardUninstallFlow(app);
+        }
+
+        private void BtnUninstallForce_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            InstalledAppEntry app = btn != null ? btn.Tag as InstalledAppEntry : null;
+            if (app != null) ExecuteForceRemovalFlow(app);
+        }
+
+        private void MenuUninstallForce_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app != null) ExecuteForceRemovalFlow(app);
+        }
+
+        private void BtnScanLeftoversOnly_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            InstalledAppEntry app = btn != null ? btn.Tag as InstalledAppEntry : null;
+            if (app != null) RunLeftoverScanAndShowDialog(app, false, false);
+        }
+
+        private void MenuUninstallScanLeftovers_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app != null) RunLeftoverScanAndShowDialog(app, false, false);
+        }
+
+        private void BtnUninstallMoreMenu_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            InstalledAppEntry app = btn != null ? btn.Tag as InstalledAppEntry : null;
+            if (btn == null || app == null) return;
+
+            ContextMenu menu = new ContextMenu();
+            MenuItem mDir = new MenuItem { Header = "打开安装目录", Tag = app };
+            mDir.Click += MenuUninstallOpenDir_Click;
+            MenuItem mReg = new MenuItem { Header = "定位注册表条目 (Regedit)", Tag = app };
+            mReg.Click += MenuUninstallOpenReg_Click;
+            MenuItem mDel = new MenuItem { Header = "仅移除列表无效条目", Tag = app };
+            mDel.Click += MenuUninstallRemoveEntry_Click;
+            MenuItem mUrl = new MenuItem { Header = "访问软件官网", Tag = app };
+            mUrl.Click += MenuUninstallOpenUrl_Click;
+
+            menu.Items.Add(mDir);
+            menu.Items.Add(mReg);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(mDel);
+            menu.Items.Add(mUrl);
+            menu.Items.Add(new Separator());
+            MenuItem mStartup = new MenuItem { Header = "在「启动项管理」中查看其自启", Tag = app };
+            mStartup.Click += MenuUninstallJumpStartup_Click;
+            MenuItem mPopup = new MenuItem { Header = "在「弹窗拦截」中为其新建规则", Tag = app };
+            mPopup.Click += MenuUninstallAddPopupRule_Click;
+            menu.Items.Add(mStartup);
+            menu.Items.Add(mPopup);
+            menu.PlacementTarget = btn;
+            menu.IsOpen = true;
+        }
+
+        private void ShowUninstallBusyState(InstalledAppEntry app, string title, string detail, string hint, bool isIndeterminate, int percent)
+        {
+            _isUninstallBusy = true;
+            if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = false;
+            if (BtnCleanBrokenApps != null) BtnCleanBrokenApps.IsEnabled = false;
+
+            if (ImgUninstallBusyIcon != null) ImgUninstallBusyIcon.Source = app != null ? app.AppIcon : IconHelper.GetBrandImageSource();
+            if (TxtUninstallBusyTitle != null) TxtUninstallBusyTitle.Text = title;
+            if (TxtUninstallBusyDetail != null) TxtUninstallBusyDetail.Text = detail;
+            if (TxtUninstallBusyHint != null) TxtUninstallBusyHint.Text = hint;
+
+            if (PbUninstallOverlay != null)
+            {
+                PbUninstallOverlay.IsIndeterminate = isIndeterminate;
+                if (!isIndeterminate) PbUninstallOverlay.Value = percent;
+            }
+            if (PbUninstallHeader != null)
+            {
+                PbUninstallHeader.Visibility = Visibility.Visible;
+                PbUninstallHeader.IsIndeterminate = isIndeterminate;
+                if (!isIndeterminate) PbUninstallHeader.Value = percent;
+            }
+            if (UninstallBusyOverlay != null)
+                UninstallBusyOverlay.Visibility = Visibility.Visible;
+
+            TxtTopStatusBanner.Text = title + " — " + detail;
+
+            if (_uninstallStopwatch == null)
+                _uninstallStopwatch = new Stopwatch();
+            if (!_uninstallStopwatch.IsRunning)
+                _uninstallStopwatch.Restart();
+
+            if (_uninstallElapsedTimer == null)
+            {
+                _uninstallElapsedTimer = new System.Windows.Threading.DispatcherTimer();
+                _uninstallElapsedTimer.Interval = TimeSpan.FromMilliseconds(500);
+                _uninstallElapsedTimer.Tick += delegate
+                {
+                    if (_uninstallStopwatch != null && TxtUninstallElapsed != null)
+                    {
+                        TimeSpan ts = _uninstallStopwatch.Elapsed;
+                        TxtUninstallElapsed.Text = string.Format("{0:00}:{1:00}", (int)ts.TotalMinutes, ts.Seconds);
+                    }
+                };
+            }
+            if (!_uninstallElapsedTimer.IsEnabled)
+            {
+                if (TxtUninstallElapsed != null) TxtUninstallElapsed.Text = "00:00";
+                _uninstallElapsedTimer.Start();
+            }
+        }
+
+        private void HideUninstallBusyState()
+        {
+            _isUninstallBusy = false;
+            if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = true;
+            if (BtnCleanBrokenApps != null) BtnCleanBrokenApps.IsEnabled = true;
+            if (UninstallBusyOverlay != null) UninstallBusyOverlay.Visibility = Visibility.Collapsed;
+            if (PbUninstallHeader != null)
+            {
+                PbUninstallHeader.IsIndeterminate = false;
+                PbUninstallHeader.Visibility = Visibility.Collapsed;
+            }
+            if (_uninstallElapsedTimer != null) _uninstallElapsedTimer.Stop();
+            if (_uninstallStopwatch != null) _uninstallStopwatch.Reset();
+        }
+
+        private void ExecuteStandardUninstallFlow(InstalledAppEntry app)
+        {
+            if (_isUninstallBusy) return;
+            if (app.IsNonRemovable)
+            {
+                MessageBox.Show("该应用为系统不可移除组件，无法卸载。", "安全提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (MessageBox.Show(
+                string.Format("确定卸载 [{0}] 吗？\n\n卸载完成后，DAFT CLEAN 将自动深度扫描其残留目录、失效快捷方式与注册表垃圾。", app.DisplayName),
+                "确认卸载软件", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            bool isUwp = app.Kind == AppEntryKind.StoreUwp;
+            ShowUninstallBusyState(
+                app,
+                "正在卸载：" + app.DisplayName,
+                isUwp
+                    ? "步骤 1/2 · 正在调用 Windows 移除商店应用 (Remove-AppxPackage)，请稍候..."
+                    : "步骤 1/2 · 已启动官方卸载程序，正在等待卸载向导完成...",
+                isUwp
+                    ? "商店应用卸载由系统在后台静默执行，通常需要 3~15 秒，完成后将自动扫描残留"
+                    : "请在弹出的官方卸载窗口或 UAC 授权框中完成操作，结束后将自动接管残留扫描",
+                true, 0);
+
+            Task.Run(delegate()
+            {
+                string msg;
+                bool ok = _uninstallEngine.RunStandardUninstall(app, out msg);
+
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    TxtTopStatusBanner.Text = msg;
+                    if (!ok)
+                    {
+                        HideUninstallBusyState();
+                        MessageBox.Show(msg, "卸载提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+
+                    // 卸载完成后无缝切换到步骤 2/2：深度残留扫描
+                    _isUninstallBusy = false;
+                    RunLeftoverScanAndShowDialog(app, false, true);
+                }));
+            });
+        }
+
+        private void ExecuteForceRemovalFlow(InstalledAppEntry app)
+        {
+            if (_isUninstallBusy) return;
+            if (app.IsProtectedCore)
+            {
+                MessageBox.Show(
+                    string.Format("安全保护：[{0}] 属于系统核心组件、驱动运行库或本程序自身，禁止执行强力卸载！", app.DisplayName),
+                    "高危操作拦截", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (app.Kind == AppEntryKind.StoreUwp)
+            {
+                ExecuteStandardUninstallFlow(app);
+                return;
+            }
+
+            bool needsAdmin = app.RegistryHiveTag != null && app.RegistryHiveTag.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase);
+            if (needsAdmin && !PrivilegeHelper.IsAdministrator())
+            {
+                if (MessageBox.Show(
+                    string.Format("强力卸载 [{0}] 涉及系统目录与 HKLM 注册表，建议先切换管理员模式以彻底清除。是否立即提权重启？", app.DisplayName),
+                    "建议管理员权限", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                {
+                    if (PrivilegeHelper.RestartAsAdministrator("--tab=4"))
+                        _app.ExitApplicationCompletely();
+                    return;
+                }
+            }
+
+            if (MessageBox.Show(
+                string.Format("确定对 [{0}] 执行「强力卸载」吗？\n\n将先安全结束该软件目录内正在运行的进程，随后深度扫描其安装目录、配置目录、快捷方式与注册表，由你勾选确认后彻底清除。", app.DisplayName),
+                "确认强力卸载", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            ShowUninstallBusyState(
+                app,
+                "强力卸载扫描中：" + app.DisplayName,
+                "步骤 1/2 · 正在安全终止安装目录内正在运行的关联进程...",
+                "扫描完成后将弹出详细残留清单，由您勾选确认后再执行删除",
+                false, 20);
+
+            Task.Run(delegate()
+            {
+                int killed = _uninstallEngine.TerminateAppProcesses(app);
+
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    ShowUninstallBusyState(
+                        app,
+                        "强力卸载扫描中：" + app.DisplayName,
+                        string.Format("步骤 2/2 · {0}正在深度扫描安装目录、AppData、快捷方式与注册表...",
+                            killed > 0 ? string.Format("已终止 {0} 个关联进程，", killed) : ""),
+                        "正在全盘检索该软件的残留痕迹，马上展示清理清单",
+                        true, 60);
+                }));
+
+                LeftoverScanResult scan = _uninstallEngine.ScanLeftovers(app, true);
+
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    HideUninstallBusyState();
+                    if (killed > 0)
+                        TxtTopStatusBanner.Text = string.Format("已终止 {0} 个关联进程，{1}", killed, scan.Summary);
+                    ShowLeftoverCleanupDialog(app, scan, true, true);
+                }));
+            });
+        }
+
+        private void RunLeftoverScanAndShowDialog(InstalledAppEntry app, bool isForce, bool reloadAfter)
+        {
+            if (_isUninstallBusy) return;
+            ShowUninstallBusyState(
+                app,
+                "正在深度扫描残留：" + app.DisplayName,
+                reloadAfter
+                    ? "步骤 2/2 · 官方卸载完成，正在深度扫描残留目录、快捷方式与注册表项..."
+                    : "正在深度扫描残留目录、AppData 配置、失效快捷方式与注册表...",
+                "不会自动删除任何文件，扫描完成后将展示明细清单供您确认",
+                true, 0);
+
+            Task.Run(delegate()
+            {
+                LeftoverScanResult scan = _uninstallEngine.ScanLeftovers(app, isForce);
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    HideUninstallBusyState();
+                    ShowLeftoverCleanupDialog(app, scan, isForce, reloadAfter);
+                }));
+            });
+        }
+
+        private void ShowLeftoverCleanupDialog(InstalledAppEntry app, LeftoverScanResult scan, bool isForce, bool reloadAfter)
+        {
+            if (scan.Items.Count == 0)
+            {
+                TxtTopStatusBanner.Text = string.Format("[{0}] 深度扫描完成：未发现残留文件和注册表项！", app.DisplayName);
+                MessageBox.Show(scan.Summary, "残留扫描完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (reloadAfter) ReloadUninstallAppsAsync(app.Kind == AppEntryKind.StoreUwp);
+                return;
+            }
+
+            LeftoverCleanupDialog dlg = new LeftoverCleanupDialog(scan, isForce);
+            dlg.Owner = this;
+            if (dlg.ShowDialog() == true && dlg.SelectedEntries.Count > 0)
+            {
+                List<LeftoverEntry> chosen = dlg.SelectedEntries;
+                ShowUninstallBusyState(
+                    app,
+                    "正在彻底清除残留：" + app.DisplayName,
+                    string.Format("准备清理已勾选的 {0} 项残留（删除注册表前将自动备份至时光机）...", chosen.Count),
+                    "请勿关闭软件，清理完成后将自动刷新软件列表",
+                    false, 5);
+
+                Task.Run(delegate()
+                {
+                    LeftoverCleanReport report = _uninstallEngine.CleanLeftovers(chosen, delegate(string progressText, int pct)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate()
+                        {
+                            if (TxtUninstallBusyDetail != null) TxtUninstallBusyDetail.Text = progressText;
+                            if (PbUninstallOverlay != null) PbUninstallOverlay.Value = pct;
+                            if (PbUninstallHeader != null) PbUninstallHeader.Value = pct;
+                        }));
+                    });
+
+                    Dispatcher.BeginInvoke(new Action(delegate()
+                    {
+                        HideUninstallBusyState();
+                        string tip = string.Format("残留清理完成！共删除 {0} 个目录、{1} 个文件/快捷方式、{2} 项注册表，释放 {3}{4}",
+                            report.RemovedDirs, report.RemovedFiles, report.RemovedRegItems,
+                            AppConfig.FormatSize(report.FreedBytes),
+                            report.SkippedItems > 0 ? string.Format("（{0} 项因占用或权限不足跳过）", report.SkippedItems) : "");
+                        if (!string.IsNullOrEmpty(report.RegistryBackupPath))
+                            tip += "\n\n所有被删注册表均已自动备份，可随时在「一键时光机还原中心」恢复。";
+
+                        TxtTopStatusBanner.Text = tip.Replace("\n\n", " · ");
+                        MessageBox.Show(tip, "残留清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                        ReloadUninstallAppsAsync(app.Kind == AppEntryKind.StoreUwp);
+                    }));
+                });
+            }
+            else if (reloadAfter)
+            {
+                ReloadUninstallAppsAsync(app.Kind == AppEntryKind.StoreUwp);
+            }
+        }
+
+        private void MenuUninstallOpenDir_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+            if (!string.IsNullOrWhiteSpace(app.InstallLocation) && Directory.Exists(app.InstallLocation))
+            {
+                PrivilegeHelper.OpenFileLocation(app.InstallLocation);
+            }
+            else
+            {
+                MessageBox.Show("该软件未记录有效安装目录或目录已被移除。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private void MenuUninstallOpenReg_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+            string msg;
+            bool ok = AppUninstallerEngine.OpenInRegedit(app.RegistryFullPath, out msg);
+            TxtTopStatusBanner.Text = msg;
+            if (!ok) MessageBox.Show(msg, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        private void MenuUninstallRemoveEntry_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+
+            if (MessageBox.Show(
+                string.Format("确定仅从已安装软件列表中移除 [{0}] 的注册表条目吗？\n（不会删除磁盘上的程序文件；原注册表会自动备份至时光机）", app.DisplayName),
+                "移除无效列表条目", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            string msg;
+            bool ok = _uninstallEngine.RemoveUninstallEntryOnly(app, out msg);
+            TxtTopStatusBanner.Text = msg;
+            MessageBox.Show(msg, ok ? "移除成功" : "移除失败", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (ok) ReloadUninstallAppsAsync(false);
+        }
+
+        private void MenuUninstallOpenUrl_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+            if (!string.IsNullOrWhiteSpace(app.UrlInfoAbout) &&
+                (app.UrlInfoAbout.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 app.UrlInfoAbout.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            {
+                try { Process.Start(new ProcessStartInfo(app.UrlInfoAbout) { UseShellExecute = true }); }
+                catch { }
+            }
+            else
+            {
+                MessageBox.Show("该软件未在注册表中提供官网链接。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
+        private void BtnExportAppsHtml_Click(object sender, RoutedEventArgs e)
+        {
+            bool isStore = TabUninstallStore.IsChecked == true;
+            List<InstalledAppEntry> list = isStore ? _storeApps : _desktopApps;
+            if (list.Count == 0)
+            {
+                MessageBox.Show("当前列表暂无软件可导出。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            Microsoft.Win32.SaveFileDialog sfd = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "导出已安装软件清单 (HTML)",
+                Filter = "HTML 网页报表 (*.html)|*.html",
+                FileName = string.Format("DAFT_CLEAN_InstalledApps_{0:yyyyMMdd}.html", DateTime.Now)
+            };
+            if (sfd.ShowDialog() == true)
+            {
+                string msg;
+                bool ok = AppUninstallerEngine.ExportAppsToHtml(list, sfd.FileName, out msg);
+                TxtTopStatusBanner.Text = msg;
+                MessageBox.Show(msg, ok ? "导出成功" : "导出失败", MessageBoxButton.OK,
+                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnCleanBrokenApps_Click(object sender, RoutedEventArgs e)
+        {
+            int brokenCnt = _desktopApps.Count(a => a.IsEntryBroken);
+            if (brokenCnt == 0)
+            {
+                MessageBox.Show("当前没有检测到疑似残留的无效卸载条目。", "检查完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (MessageBox.Show(
+                string.Format("检测到 {0} 条程序与卸载器均已丢失的疑似残留条目，是否一键清理？\n（原注册表会自动备份至时光机还原中心）", brokenCnt),
+                "一键清理无效条目", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            int removed;
+            string msg;
+            bool ok = _uninstallEngine.RemoveAllBrokenEntries(_desktopApps, out removed, out msg);
+            TxtTopStatusBanner.Text = msg;
+            MessageBox.Show(msg, ok ? "清理完成" : "清理提示", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (removed > 0) ReloadUninstallAppsAsync(false);
+        }
+
+        private void MenuUninstallJumpStartup_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+
+            string kw = (app.DisplayName ?? "").Split(' ')[0].Trim();
+            SwitchToTab(1);
+            if (TbStartupSearch != null && !string.IsNullOrEmpty(kw))
+            {
+                TbStartupSearch.Text = kw;
+                TbStartupSearch.Focus();
+            }
+            TxtTopStatusBanner.Text = "已联动跳转至「启动项管理」并检索：" + kw;
+        }
+
+        private void MenuUninstallAddPopupRule_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
+            if (app == null) return;
+
+            string guessExe = _uninstallEngine.GuessPrimaryExecutableName(app);
+            PopupRule draft = new PopupRule
+            {
+                Name = app.DisplayName + " 推广弹窗",
+                GroupName = "自定义规则",
+                ProcessName = string.IsNullOrEmpty(guessExe) ? "*" : guessExe,
+                PathKeyword = !string.IsNullOrWhiteSpace(app.InstallLocation) ? ("\\" + Path.GetFileName(app.InstallLocation.TrimEnd('\\')) + "\\") : "",
+                TitleKeyword = "热点|推荐|特惠|会员|福利|活动",
+                ExcludeTitleKeyword = "设置|登录|保存|退出|确认",
+                Region = PopupScreenRegion.RightBottom,
+                MaxWidth = 680,
+                MaxHeight = 520,
+                RequirePopupStyle = true
+            };
+
+            PopupRuleDialog dlg = new PopupRuleDialog(null, draft);
+            dlg.Owner = this;
+            if (dlg.ShowDialog() == true && dlg.ResultRule != null)
+            {
+                string ifeoMsg;
+                _app.PopupEngine.SyncRuleIfeoState(dlg.ResultRule, out ifeoMsg);
+                _app.PopupEngine.AddOrUpdateRule(dlg.ResultRule);
+                SwitchToTab(2);
+                RefreshPopupAllViews();
+                TxtTopStatusBanner.Text = "已为 [" + app.DisplayName + "] 新增弹窗拦截规则：" + dlg.ResultRule.Name;
+            }
+        }
+
+        // ======================= 垃圾清理扩展：C 盘 / 磁盘空间大户透视雷达 =======================
+
+        private void PopulateRadarDrives()
+        {
+            if (CbRadarDrive == null) return;
+            CbRadarDrive.Items.Clear();
+            string sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+            int defaultIdx = 0;
+            int idx = 0;
+            try
+            {
+                foreach (DriveInfo di in DriveInfo.GetDrives())
+                {
+                    if (!di.IsReady || di.DriveType != DriveType.Fixed) continue;
+                    string label = string.Format("{0} ({1} 可用)", di.Name.TrimEnd('\\'), AppConfig.FormatSize(di.AvailableFreeSpace));
+                    CbRadarDrive.Items.Add(new ComboBoxItem { Content = label, Tag = di.Name });
+                    if (string.Equals(di.Name, sysRoot, StringComparison.OrdinalIgnoreCase))
+                        defaultIdx = idx;
+                    idx++;
+                }
+            }
+            catch { }
+            if (CbRadarDrive.Items.Count > 0) CbRadarDrive.SelectedIndex = defaultIdx;
+        }
+
+        private void JunkSubTab_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isUiReady || ViewJunkMain == null || ViewDiskRadar == null) return;
+            bool isRadar = TabDiskRadar.IsChecked == true;
+            ViewJunkMain.Visibility = isRadar ? Visibility.Collapsed : Visibility.Visible;
+            ToolbarJunkCategories.Visibility = isRadar ? Visibility.Collapsed : Visibility.Visible;
+            if (ToolbarJunkQuickActions != null)
+                ToolbarJunkQuickActions.Visibility = isRadar ? Visibility.Collapsed : Visibility.Visible;
+            ViewDiskRadar.Visibility = isRadar ? Visibility.Visible : Visibility.Collapsed;
+            ToolbarDiskRadar.Visibility = isRadar ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BtnStartDiskRadar_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isRadarBusy)
+            {
+                try { if (_radarCts != null) _radarCts.Cancel(); } catch { }
+                return;
+            }
+
+            ComboBoxItem drvItem = CbRadarDrive.SelectedItem as ComboBoxItem;
+            string driveRoot = drvItem != null ? Convert.ToString(drvItem.Tag) : Path.GetPathRoot(Environment.SystemDirectory);
+
+            int minMb = 100;
+            ComboBoxItem szItem = CbRadarMinSize.SelectedItem as ComboBoxItem;
+            if (szItem != null) int.TryParse(Convert.ToString(szItem.Tag), out minMb);
+            long minBytes = (long)Math.Max(10, minMb) * 1024L * 1024L;
+
+            _isRadarBusy = true;
+            _radarCts = new CancellationTokenSource();
+            CancellationToken token = _radarCts.Token;
+
+            _radarFolders.Clear();
+            _radarLargeFiles.Clear();
+            BtnStartDiskRadar.Content = "停止透视";
+            PbJunkProgress.Visibility = Visibility.Visible;
+            PbJunkProgress.Value = 5;
+            TxtJunkHeadline.Text = "正在极速透视 " + driveRoot + " 空间大户与超大文件...";
+            TxtJunkSubtitle.Text = "正在并行枚举磁盘目录树...";
+
+            Task.Run(delegate()
+            {
+                DiskRadarResult res = _junkEngine.ScanDriveSpaceRadar(
+                    driveRoot,
+                    minBytes,
+                    delegate(string msg, int pct)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate()
+                        {
+                            TxtJunkSubtitle.Text = msg;
+                            PbJunkProgress.Value = pct;
+                        }));
+                    },
+                    token);
+
+                Dispatcher.BeginInvoke(new Action(delegate()
+                {
+                    _isRadarBusy = false;
+                    BtnStartDiskRadar.Content = "开始空间透视";
+                    PbJunkProgress.Visibility = Visibility.Collapsed;
+
+                    _radarFolders.Clear();
+                    foreach (DiskFolderStat f in res.TopFolders) _radarFolders.Add(f);
+                    _radarLargeFiles.Clear();
+                    foreach (DiskLargeFileEntry lf in res.TopLargeFiles) _radarLargeFiles.Add(lf);
+
+                    EmptyRadarFoldersHint.Visibility = _radarFolders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                    EmptyRadarFilesHint.Visibility = _radarLargeFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+                    TxtJunkHeadline.Text = "空间透视完成 — " + res.DriveRoot;
+                    TxtJunkSubtitle.Text = res.Summary;
+                    TxtRadarFilesHeader.Text = string.Format("超大文件排行 ({0} 个 ≥ {1} MB)", _radarLargeFiles.Count, minMb);
+                    TxtTopStatusBanner.Text = res.Summary;
+                }));
+            });
+        }
+
+        private void LbRadarFolders_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            DiskFolderStat f = LbRadarFolders.SelectedItem as DiskFolderStat;
+            if (f != null && Directory.Exists(f.FolderPath))
+                PrivilegeHelper.OpenFileLocation(f.FolderPath);
+        }
+
+        private void LbRadarFiles_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            DiskLargeFileEntry lf = LbRadarLargeFiles.SelectedItem as DiskLargeFileEntry;
+            if (lf != null && File.Exists(lf.FilePath))
+                PrivilegeHelper.OpenFileLocation(lf.FilePath);
+        }
+
+        private void BtnLocateRadarFile_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            DiskLargeFileEntry lf = btn != null ? btn.Tag as DiskLargeFileEntry : null;
+            if (lf != null && File.Exists(lf.FilePath))
+                PrivilegeHelper.OpenFileLocation(lf.FilePath);
+        }
+
+        private void BtnDeleteRadarFile_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            DiskLargeFileEntry lf = btn != null ? btn.Tag as DiskLargeFileEntry : null;
+            if (lf == null || !File.Exists(lf.FilePath)) return;
+
+            if (MessageBox.Show(
+                string.Format("确定永久删除该大文件吗？（不可恢复，建议先确认文件用途）\n\n文件：{0}\n大小：{1}\n路径：{2}", lf.FileName, lf.SizeText, lf.FilePath),
+                "确认删除大文件", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                File.SetAttributes(lf.FilePath, FileAttributes.Normal);
+                File.Delete(lf.FilePath);
+                _radarLargeFiles.Remove(lf);
+                TxtTopStatusBanner.Text = string.Format("已删除大文件 [{0}]，释放 {1} 磁盘空间！", lf.FileName, lf.SizeText);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("删除失败（可能正被程序占用或需要管理员权限）：" + ex.Message, "删除失败", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

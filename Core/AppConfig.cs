@@ -20,6 +20,7 @@ namespace CleanGuard.Core
         public bool GuardStartupRebound { get; set; }
         public bool GameModeSuppressPopups { get; set; }
         public string PopupRuleSubscribeUrl { get; set; }
+        public string AppliedBuiltInRuleVersion { get; set; }
 
         public List<string> JunkIgnoredIds { get; set; }
         public List<string> StartupIgnoredKeys { get; set; }
@@ -68,13 +69,13 @@ namespace CleanGuard.Core
 
             if (IsPortableMode)
             {
-                DataDir = Path.Combine(exeDir, "CleanGuardData");
+                DataDir = Path.Combine(exeDir, "DAFT CLEAN Data");
             }
             else
             {
                 DataDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "CleanGuard");
+                    "DAFT CLEAN");
             }
 
             SnapDir = Path.Combine(DataDir, "PopupSnaps");
@@ -91,14 +92,14 @@ namespace CleanGuard.Core
             {
                 if (enable)
                 {
-                    File.WriteAllText(PortableFlagPath, "CleanGuard Portable Mode Enabled at " + DateTime.Now.ToString("O"), Encoding.UTF8);
-                    string portableData = Path.Combine(Path.GetDirectoryName(PortableFlagPath) ?? "", "CleanGuardData");
+                    File.WriteAllText(PortableFlagPath, "DAFT CLEAN Portable Mode Enabled at " + DateTime.Now.ToString("O"), Encoding.UTF8);
+                    string portableData = Path.Combine(Path.GetDirectoryName(PortableFlagPath) ?? "", "DAFT CLEAN Data");
                     if (!Directory.Exists(portableData)) Directory.CreateDirectory(portableData);
                     // 迁移当前配置和规则到便携目录，避免切换后丢失
                     CopyFileIfExists(Path.Combine(DataDir, "settings.json"), Path.Combine(portableData, "settings.json"));
                     CopyFileIfExists(Path.Combine(DataDir, "popup_rules.json"), Path.Combine(portableData, "popup_rules.json"));
                     CopyFileIfExists(Path.Combine(DataDir, "popup_stats.json"), Path.Combine(portableData, "popup_stats.json"));
-                    message = "已开启绿色便携模式（已生成 portable.flag 并同步配置至同目录 CleanGuardData），重启软件后生效。";
+                    message = "已开启绿色便携模式（已生成 portable.flag 并同步配置至同目录 DAFT CLEAN Data），重启软件后生效。";
                     return true;
                 }
                 else
