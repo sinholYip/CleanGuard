@@ -22,6 +22,10 @@ namespace CleanGuard.Core
         public string PopupRuleSubscribeUrl { get; set; }
         public string AppliedBuiltInRuleVersion { get; set; }
 
+        // Win11 外观与 WinUI 3 材质配置 ("System" / "Dark" / "Light", "Mica" / "MicaAlt" / "Acrylic" / "None")
+        public string ThemeMode { get; set; }
+        public string BackdropMaterial { get; set; }
+
         public List<string> JunkIgnoredIds { get; set; }
         public List<string> StartupIgnoredKeys { get; set; }
         public List<string> NetworkIgnoredIds { get; set; }
@@ -40,6 +44,8 @@ namespace CleanGuard.Core
             GuardStartupRebound = true;
             GameModeSuppressPopups = true;
             PopupRuleSubscribeUrl = "https://raw.githubusercontent.com/sinholYip/CleanGuard/main/community_rules.json";
+            ThemeMode = "System";
+            BackdropMaterial = "Mica";
 
             JunkIgnoredIds = new List<string>();
             StartupIgnoredKeys = new List<string>();

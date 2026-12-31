@@ -29,7 +29,7 @@ namespace CleanGuard.Views
             Icon = IconHelper.GetBrandImageSource();
             SourceInitialized += delegate
             {
-                NativeMethods.ApplyRoundedBorderlessFrame(new WindowInteropHelper(this).Handle);
+                ThemeManager.ApplyToWindow(this);
             };
 
             _scanResult = scanResult ?? new LeftoverScanResult();

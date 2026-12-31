@@ -55,6 +55,7 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Core\NativeMethods.cs" />
+    <Compile Include="Core\ThemeManager.cs" />
     <Compile Include="Core\AppConfig.cs" />
     <Compile Include="Core\PrivilegeHelper.cs" />
     <Compile Include="Core\IconHelper.cs" />

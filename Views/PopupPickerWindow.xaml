@@ -9,7 +9,7 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         Cursor="Cross"
-        FontFamily="Microsoft YaHei UI"
+        FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"
         KeyDown="Window_KeyDown"
         MouseMove="Window_MouseMove"
         MouseLeftButtonDown="Window_MouseLeftButtonDown"
@@ -19,32 +19,32 @@
         <Image x:Name="ImgFrozenScreen" Stretch="Fill" IsHitTestVisible="False"/>
 
         <Canvas x:Name="RootCanvas" ClipToBounds="True" Background="#1C000000">
-            <!-- 顶部极简黑白提示横幅 -->
+            <!-- 顶部 Win11 悬浮提示横幅 -->
             <Border x:Name="TopGuideBanner"
                     Canvas.Top="24"
                     Canvas.Left="40"
-                    Background="#F20D0D0E"
-                    BorderBrush="#55FFFFFF"
+                    Background="#F22C2C2C"
+                    BorderBrush="#454545"
                     BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="18,10"
+                    CornerRadius="8"
+                    Padding="16,9"
                     IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="7" Height="7" Fill="#FFFFFF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Ellipse Width="7" Height="7" Fill="#60CDFF" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <TextBlock Text="截图拦截模式" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
-                    <Border Width="1" Height="12" Background="#3F3F46" Margin="12,0" VerticalAlignment="Center"/>
+                    <Border Width="1" Height="12" Background="#454545" Margin="12,0" VerticalAlignment="Center"/>
                     <TextBlock Text="画面已锁定 · 移动鼠标框选弹窗并左键点击拦截 · Esc / 右键退出"
-                               Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center"/>
+                               Foreground="#C5C5C5" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
 
-            <!-- 核心覆盖框：极简黑白高对比描边 + 半透明黑底 -->
+            <!-- 核心覆盖框：Win11 系统蓝强调边框 -->
             <Border x:Name="HighlightBox"
                     Visibility="Collapsed"
-                    BorderBrush="#FFFFFF"
+                    BorderBrush="#60CDFF"
                     BorderThickness="2"
-                    Background="#B80A0A0B"
-                    CornerRadius="4">
+                    Background="#B81C1C1C"
+                    CornerRadius="6">
                 <Grid>
                     <!-- 状态 0：此窗口不可拦截 -->
                     <StackPanel x:Name="StateUnsupported"
@@ -71,11 +71,11 @@
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
                                 IsHitTestVisible="False">
-                        <Border Background="#FFFFFF" CornerRadius="7" Padding="14,6" HorizontalAlignment="Center">
+                        <Border Background="#60CDFF" CornerRadius="4" Padding="14,6" HorizontalAlignment="Center">
                             <TextBlock Text="点击拦截此窗口"
-                                       Foreground="#0A0A0B"
-                                       FontSize="13.5"
-                                       FontWeight="Bold"/>
+                                       Foreground="#000000"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"/>
                         </Border>
                         <TextBlock x:Name="TxtHoverMeta"
                                    Foreground="#E4E4E7"
@@ -92,28 +92,26 @@
                 </Grid>
             </Border>
 
-            <!-- 状态 2：左键锁定后就地确认面板 -->
+            <!-- 状态 2：左键锁定后就地确认面板 (Win11 Flyout 风格) -->
             <Border x:Name="InlineConfirmCard"
                     Visibility="Collapsed"
-                    Width="324"
-                    Background="#F7111113"
-                    BorderBrush="#3F3F46"
+                    Width="328"
+                    Background="#F72C2C2C"
+                    BorderBrush="#454545"
                     BorderThickness="1"
-                    CornerRadius="10"
+                    CornerRadius="8"
                     Padding="18,16"
                     Cursor="Arrow">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
                         <TextBlock Text="确认拦截规则" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
-                        <Button Content="✕"
-                                Width="26" Height="24"
+                        <Button Width="28" Height="26"
                                 HorizontalAlignment="Right"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#A1A1AA"
-                                Cursor="Hand"
-                                FocusVisualStyle="{x:Null}"
-                                Click="BtnCancelConfirm_Click"/>
+                                Style="{StaticResource GhostLinkButton}"
+                                Padding="0"
+                                Click="BtnCancelConfirm_Click">
+                            <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
+                        </Button>
                     </DockPanel>
 
                     <TextBlock x:Name="TxtConfirmProc" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,0,12" TextTrimming="CharacterEllipsis"/>

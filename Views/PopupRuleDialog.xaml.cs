@@ -19,7 +19,7 @@ namespace CleanGuard.Views
             Icon = IconHelper.GetBrandImageSource();
             SourceInitialized += delegate
             {
-                NativeMethods.ApplyRoundedBorderlessFrame(new WindowInteropHelper(this).Handle);
+                ThemeManager.ApplyToWindow(this);
             };
 
             if (existingRule != null)

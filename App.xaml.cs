@@ -29,6 +29,7 @@ namespace CleanGuard
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            ThemeManager.Initialize();
 
             DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
             {
@@ -272,6 +273,7 @@ namespace CleanGuard
         public void ExitApplicationCompletely()
         {
             _exiting = true;
+            ThemeManager.Shutdown();
             try { if (Hotkeys != null) Hotkeys.Dispose(); } catch { }
             try { if (ProxySentinel != null) ProxySentinel.Dispose(); } catch { }
             try { if (StartupGuard != null) StartupGuard.Dispose(); } catch { }

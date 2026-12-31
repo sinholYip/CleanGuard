@@ -29,6 +29,7 @@ namespace CleanGuard.Core
         public const long WS_MINIMIZE = 0x20000000L;
         public const long WS_MAXIMIZE = 0x01000000L;
         public const long WS_CAPTION = 0x00C00000L;
+        public const long WS_SYSMENU = 0x00080000L;
         public const long WS_THICKFRAME = 0x00040000L;
         public const long WS_MAXIMIZEBOX = 0x00010000L;
 
@@ -50,7 +51,11 @@ namespace CleanGuard.Core
         public const int SW_RESTORE = 9;
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_FRAMECHANGED = 0x0020;
         public const uint SWP_SHOWWINDOW = 0x0040;
 
         public const uint GA_ROOT = 2;
@@ -60,9 +65,26 @@ namespace CleanGuard.Core
 
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
         public const int DWMWA_CLOAKED = 14;
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWA_BORDER_COLOR = 34;
+        public const int DWMWA_CAPTION_COLOR = 35;
+        public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
         public const int DWMWCP_ROUND = 2;
+        public const int DWMSBT_NONE = 1;
+        public const int DWMSBT_MAINWINDOW = 2;      // Mica
+        public const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic
+        public const int DWMSBT_TABBEDWINDOW = 4;    // Mica Alt
+        public const uint DWMWA_COLOR_DEFAULT = 0xFFFFFFFF;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MARGINS
+        {
+            public int cxLeftWidth;
+            public int cxRightWidth;
+            public int cyTopHeight;
+            public int cyBottomHeight;
+        }
         public const uint DWMWA_COLOR_NONE = 0xFFFFFFFEu;
 
         public const uint MOD_ALT = 0x0001;
@@ -195,11 +217,25 @@ namespace CleanGuard.Core
         [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
         private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+        private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
         public static long GetWindowLongValue(IntPtr hWnd, int nIndex)
         {
             if (IntPtr.Size == 8)
                 return GetWindowLongPtr64(hWnd, nIndex).ToInt64();
             return GetWindowLong32(hWnd, nIndex);
+        }
+
+        public static void SetWindowLongValue(IntPtr hWnd, int nIndex, long dwNewLong)
+        {
+            if (IntPtr.Size == 8)
+                SetWindowLongPtr64(hWnd, nIndex, new IntPtr(dwNewLong));
+            else
+                SetWindowLong32(hWnd, nIndex, (int)dwNewLong);
         }
 
         [DllImport("user32.dll")]
@@ -273,18 +309,74 @@ namespace CleanGuard.Core
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref uint pvAttribute, int cbAttribute);
 
-        public static void ApplyRoundedBorderlessFrame(IntPtr hWnd)
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
+
+        public static bool ApplyWin11Backdrop(IntPtr hWnd, bool isDark, int backdropType, bool allowExtendFrame, bool isCustomChrome)
         {
-            if (hWnd == IntPtr.Zero) return;
+            if (hWnd == IntPtr.Zero) return false;
             try
             {
+                if (isCustomChrome)
+                {
+                    // 移除 WS_SYSMENU 防止 DWM 在透明玻璃层绘制幽灵原生 — □ × 与自定义按钮重叠
+                    long style = GetWindowLongValue(hWnd, GWL_STYLE);
+                    if ((style & WS_SYSMENU) != 0)
+                    {
+                        SetWindowLongValue(hWnd, GWL_STYLE, style & ~WS_SYSMENU);
+                        SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                    }
+                }
+
+                int darkMode = isDark ? 1 : 0;
+                DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+
                 int cornerPref = DWMWCP_ROUND;
                 DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
 
-                uint noBorder = DWMWA_COLOR_NONE;
-                DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(uint));
+                // 交给 DWM 原生管理激活/失活窗口细描边（DWMWA_COLOR_DEFAULT）
+                uint defaultColor = DWMWA_COLOR_DEFAULT;
+                DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref defaultColor, sizeof(uint));
+
+                if (allowExtendFrame && backdropType != DWMSBT_NONE)
+                {
+                    // 重置标题栏颜色，避免纯色模式遗留的 CaptionColor 污染 Mica
+                    DwmSetWindowAttribute(hWnd, DWMWA_CAPTION_COLOR, ref defaultColor, sizeof(uint));
+
+                    // WindowChrome(GlassFrameThickness=-1) 已负责主窗口玻璃扩展，仅对非 WindowChrome 窗口手动扩展
+                    if (!isCustomChrome)
+                    {
+                        MARGINS margins = new MARGINS { cxLeftWidth = -1, cxRightWidth = -1, cyTopHeight = -1, cyBottomHeight = -1 };
+                        DwmExtendFrameIntoClientArea(hWnd, ref margins);
+                    }
+
+                    int bt = backdropType;
+                    int hr = DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref bt, sizeof(int));
+                    if (hr == 0)
+                    {
+                        return true;
+                    }
+                }
+
+                if (!isCustomChrome)
+                {
+                    MARGINS zeroMargins = new MARGINS { cxLeftWidth = 0, cxRightWidth = 0, cyTopHeight = 0, cyBottomHeight = 0 };
+                    DwmExtendFrameIntoClientArea(hWnd, ref zeroMargins);
+                }
+
+                int noneBt = DWMSBT_NONE;
+                DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref noneBt, sizeof(int));
+
+                uint captionColor = isDark ? 0x00202020u : 0x00F3F3F3u;
+                DwmSetWindowAttribute(hWnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(uint));
             }
             catch { }
+            return false;
+        }
+
+        public static void ApplyRoundedBorderlessFrame(IntPtr hWnd)
+        {
+            ApplyWin11Backdrop(hWnd, ThemeManager.IsEffectiveDark, ThemeManager.EffectiveBackdropDwmType, true, false);
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]

@@ -130,14 +130,14 @@ namespace CleanGuard.Views
                 {
                     if (AppConfig.Current.AutoBlockPopups)
                     {
-                        DotGuardStatus.Fill = new SolidColorBrush(Color.FromRgb(217, 255, 0));
+                        DotGuardStatus.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "SuccessBrush");
                         DotGuardStatus.Stroke = null;
                         DotGuardStatus.StrokeThickness = 0;
                     }
                     else
                     {
                         DotGuardStatus.Fill = Brushes.Transparent;
-                        DotGuardStatus.Stroke = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                        DotGuardStatus.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextMutedBrush");
                         DotGuardStatus.StrokeThickness = 1.5;
                     }
                 }
@@ -169,6 +169,41 @@ namespace CleanGuard.Views
                         CbKeepRecordDays.SelectedItem = cbi;
                         break;
                     }
+                }
+
+                string themeMode = string.IsNullOrWhiteSpace(AppConfig.Current.ThemeMode) ? "System" : AppConfig.Current.ThemeMode;
+                if (CbThemeMode != null)
+                {
+                    foreach (object obj in CbThemeMode.Items)
+                    {
+                        ComboBoxItem cbi = obj as ComboBoxItem;
+                        if (cbi != null && string.Equals(Convert.ToString(cbi.Tag), themeMode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            CbThemeMode.SelectedItem = cbi;
+                            break;
+                        }
+                    }
+                }
+
+                string material = string.IsNullOrWhiteSpace(AppConfig.Current.BackdropMaterial) ? "Mica" : AppConfig.Current.BackdropMaterial;
+                if (CbBackdropMaterial != null)
+                {
+                    foreach (object obj in CbBackdropMaterial.Items)
+                    {
+                        ComboBoxItem cbi = obj as ComboBoxItem;
+                        if (cbi != null && string.Equals(Convert.ToString(cbi.Tag), material, StringComparison.OrdinalIgnoreCase))
+                        {
+                            CbBackdropMaterial.SelectedItem = cbi;
+                            break;
+                        }
+                    }
+                }
+
+                if (TxtBackdropSupportHint != null)
+                {
+                    TxtBackdropSupportHint.Text = ThemeManager.IsBackdropSupported
+                        ? "已启用 Windows 11 原生 DWM 材质渲染，支持跟随系统深浅色自动切换与实时调节"
+                        : "当前系统版本不支持 Win11 DWM 云母材质，已自动使用 Fluent 纯色基底（深浅色仍可自由切换）";
                 }
 
                 if (_app.Tray != null) _app.Tray.SyncCheckStates();
@@ -303,8 +338,29 @@ namespace CleanGuard.Views
 
         private void MainWindow_SourceInitialized(object sender, EventArgs e)
         {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            NativeMethods.ApplyRoundedBorderlessFrame(hwnd);
+            ThemeManager.ApplyToWindow(this);
+        }
+
+        private void CbThemeMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressUiEvents || !_isUiReady || CbThemeMode == null) return;
+            ComboBoxItem item = CbThemeMode.SelectedItem as ComboBoxItem;
+            if (item == null) return;
+            string mode = Convert.ToString(item.Tag ?? "System");
+            AppConfig.Current.ThemeMode = mode;
+            AppConfig.SaveSettings();
+            ThemeManager.ApplyCurrentSettings();
+        }
+
+        private void CbBackdropMaterial_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressUiEvents || !_isUiReady || CbBackdropMaterial == null) return;
+            ComboBoxItem item = CbBackdropMaterial.SelectedItem as ComboBoxItem;
+            if (item == null) return;
+            string material = Convert.ToString(item.Tag ?? "Mica");
+            AppConfig.Current.BackdropMaterial = material;
+            AppConfig.SaveSettings();
+            ThemeManager.ApplyCurrentSettings();
         }
 
         private void MainWindow_StateChanged(object sender, EventArgs e)
@@ -313,12 +369,12 @@ namespace CleanGuard.Views
             if (WindowState == WindowState.Maximized)
             {
                 RootWindowBorder.Padding = new Thickness(7);
-                IconWinMaxRestore.Data = Geometry.Parse("M 2.5,0.5 H 9.5 V 7.5 M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z");
+                IconWinMaxRestore.Text = "\uE923";
             }
             else
             {
                 RootWindowBorder.Padding = new Thickness(0);
-                IconWinMaxRestore.Data = Geometry.Parse("M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z");
+                IconWinMaxRestore.Text = "\uE922";
             }
         }
 

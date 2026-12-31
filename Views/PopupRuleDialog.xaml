@@ -6,8 +6,8 @@
         Height="645"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#0B1120"
-        FontFamily="Microsoft YaHei UI"
+        Background="{DynamicResource WinBgBrush}"
+        FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"
         KeyDown="Window_KeyDown">
     <Grid Margin="22,18">
         <Grid.RowDefinitions>
@@ -18,46 +18,46 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock x:Name="TxtDialogHeader" Text="添加自定义弹窗拦截规则" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC"/>
-            <TextBlock Text="支持 | 多词匹配、* 通配符、regex: 正则与 [EMPTY] 空标题，命中后将在后台静默拦截" FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0"/>
+            <TextBlock x:Name="TxtDialogHeader" Text="添加自定义弹窗拦截规则" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+            <TextBlock Text="支持 | 多词匹配、* 通配符、regex: 正则与 [EMPTY] 空标题，命中后将在后台静默拦截" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
         </StackPanel>
 
         <!-- 快照预览卡片 -->
-        <Border Grid.Row="1" x:Name="PreviewContainer" Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,12" Height="106">
+        <Border Grid.Row="1" x:Name="PreviewContainer" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12" Height="106">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="146"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Background="#070B14" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="7" ClipToBounds="True">
+                <Border Background="{DynamicResource CardSubtleBrush}" BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
                     <Grid>
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.7">
                             <Path Data="M 3,5 H 21 V 19 H 3 Z M 3,15 L 8,10 L 13,15 L 16,12 L 21,17"
                                   Width="22" Height="20" Stretch="Uniform"
-                                  Stroke="#71717A" StrokeThickness="1.5"
+                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5"
                                   HorizontalAlignment="Center"/>
-                            <TextBlock Text="暂无截图" Foreground="#8E8E93" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
+                            <TextBlock Text="暂无截图" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                         <Image x:Name="ImgSnapshot" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="14,2,0,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtSnapMetaProc" FontWeight="SemiBold" FontSize="13" Foreground="#F4F4F5" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="TxtSnapMetaSize" FontSize="12" Foreground="#A1A1AA" Margin="0,5,0,0"/>
-                    <TextBlock x:Name="TxtSnapMetaPath" FontSize="11" Foreground="#71717A" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <TextBlock x:Name="TxtSnapMetaProc" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="TxtSnapMetaSize" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="TxtSnapMetaPath" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- 表单卡片 -->
-        <Border Grid.Row="2" Background="#111A2E" BorderBrush="#1E2F54" BorderThickness="1" CornerRadius="10" Padding="18,14">
+        <Border Grid.Row="2" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" CornerRadius="8" Padding="18,14">
             <StackPanel>
                 <Grid Margin="0,0,0,9">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="规则名称" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="规则名称" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbRuleName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="输入便于识别的规则名称"/>
                 </Grid>
 
@@ -66,7 +66,7 @@
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="目标进程" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="目标进程" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbProcessName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="如 wpscenter.exe，支持 | 多进程与 * 通配符"/>
                 </Grid>
 
@@ -75,7 +75,7 @@
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="路径包含" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="路径包含" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbPathKeyword" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="可选，如 \2345Soft\|\Kingsoft\（拦截同目录广告子进程）"/>
                 </Grid>
 
@@ -84,7 +84,7 @@
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="窗口类名" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="窗口类名" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbClassName" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="留空表示不限类名（支持 | 多类名与 * 通配符）"/>
                 </Grid>
 
@@ -93,7 +93,7 @@
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="标题包含" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="标题包含" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbTitleKeyword" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="如 热点|推荐|特惠，[EMPTY] 匹配无标题弹窗"/>
                 </Grid>
 
@@ -102,7 +102,7 @@
                         <ColumnDefinition Width="86"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="排除标题" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="排除标题" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <TextBox x:Name="TbExcludeTitle" Grid.Column="1" Style="{StaticResource MonoTextBox}" Tag="防误杀白名单，如 设置|登录|保存|退出|下载"/>
                 </Grid>
 
@@ -113,7 +113,7 @@
                         <ColumnDefinition Width="72"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="出现位置" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Text="出现位置" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <ComboBox x:Name="CbRegion" Grid.Column="1" Style="{StaticResource MonoComboBox}">
                         <ComboBoxItem Content="任意位置" Tag="0"/>
                         <ComboBoxItem Content="右下窗口" Tag="1"/>
@@ -123,7 +123,7 @@
                         <ComboBoxItem Content="中间窗口" Tag="5"/>
                     </ComboBox>
 
-                    <TextBlock Grid.Column="2" Text="拦截方式" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="#D4D4D8" FontSize="12.5" FontWeight="Medium"/>
+                    <TextBlock Grid.Column="2" Text="拦截方式" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource TextBodyBrush}" FontSize="12.5" FontWeight="Medium"/>
                     <ComboBox x:Name="CbAction" Grid.Column="3" Style="{StaticResource MonoComboBox}">
                         <ComboBoxItem Content="关闭窗口" Tag="0"/>
                         <ComboBoxItem Content="仅隐藏" Tag="1"/>
@@ -134,7 +134,7 @@
 
                 <CheckBox x:Name="ChkRequirePopupStyle"
                           Content="仅拦截弹窗特征窗口（无最大化按钮 / 置顶 / 悬浮窗，防误伤主程序界面）"
-                          Foreground="#94A3B8"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
                           FontSize="11.5"
                           Margin="86,2,0,0"/>
             </StackPanel>
