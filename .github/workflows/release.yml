@@ -1,0 +1,78 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.1.0)'
+        required: true
+        default: 'v2.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build DAFT CLEAN & Setup Installer
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build_setup.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare Release Notes & Checksums
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $setupPath = "dist\DAFT_CLEAN_Setup.exe"
+          $portablePath = "bin\Release\DAFT CLEAN.exe"
+
+          if (-not (Test-Path $setupPath)) { throw "Missing $setupPath" }
+          if (-not (Test-Path $portablePath)) { throw "Missing $portablePath" }
+
+          $setupSize = "{0:N1} KB" -f ((Get-Item $setupPath).Length / 1KB)
+          $portableSize = "{0:N1} KB" -f ((Get-Item $portablePath).Length / 1KB)
+          $setupHash = (Get-FileHash $setupPath -Algorithm SHA256).Hash
+          $portableHash = (Get-FileHash $portablePath -Algorithm SHA256).Hash
+
+          $notes = @"
+          ## DAFT CLEAN $tag
+
+          ### 下载说明
+          - **DAFT_CLEAN_Setup.exe**（$setupSize）：单文件图形化安装程序（推荐，支持覆盖升级）
+          - **DAFT CLEAN.exe**（$portableSize）：单文件绿色便携版，免安装直接运行
+
+          ### SHA256 校验
+          - ``DAFT_CLEAN_Setup.exe``: ``$setupHash``
+          - ``DAFT CLEAN.exe``: ``$portableHash``
+          "@
+
+          $notes | Out-File -FilePath release_notes.md -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Create or Update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "DAFT CLEAN $tag" --notes-file release_notes.md --latest
+            gh release upload $tag "dist\DAFT_CLEAN_Setup.exe" "bin\Release\DAFT CLEAN.exe" --clobber
+          } else {
+            gh release create $tag "dist\DAFT_CLEAN_Setup.exe" "bin\Release\DAFT CLEAN.exe" `
+              --title "DAFT CLEAN $tag" `
+              --notes-file release_notes.md `
+              --generate-notes `
+              --latest
+          }
