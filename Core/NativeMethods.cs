@@ -465,6 +465,73 @@ namespace CleanGuard.Core
             catch { }
         }
 
+        [DllImport("shlwapi.dll", BestFitMapping = false, CharSet = CharSet.Unicode, ExactSpelling = true)]
+        public static extern int SHLoadIndirectString(
+            string pszSource,
+            StringBuilder pszOutBuf,
+            int cchOutBuf,
+            IntPtr ppvReserved);
+
+        public static string ResolveIndirectString(string source)
+        {
+            if (string.IsNullOrWhiteSpace(source)) return string.Empty;
+            string trimmed = source.Trim();
+            if (trimmed.StartsWith("$(@", StringComparison.Ordinal) && trimmed.EndsWith(")", StringComparison.Ordinal))
+            {
+                trimmed = trimmed.Substring(2, trimmed.Length - 3);
+            }
+            if (!trimmed.StartsWith("@", StringComparison.Ordinal)) return trimmed;
+            try
+            {
+                StringBuilder sb = new StringBuilder(512);
+                if (SHLoadIndirectString(trimmed, sb, sb.Capacity, IntPtr.Zero) == 0 && sb.Length > 0)
+                {
+                    return sb.ToString().Trim();
+                }
+            }
+            catch { }
+            return string.Empty;
+        }
+
+        public static string ResolveAppxResourceString(string packageFullName, string rawValue)
+        {
+            if (string.IsNullOrWhiteSpace(rawValue)) return string.Empty;
+            string trimmed = rawValue.Trim();
+            if (trimmed.StartsWith("@{", StringComparison.Ordinal))
+            {
+                return ResolveIndirectString(trimmed);
+            }
+            if (!trimmed.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed;
+            }
+            if (string.IsNullOrWhiteSpace(packageFullName)) return string.Empty;
+
+            int us = packageFullName.IndexOf('_');
+            string pkgName = us > 0 ? packageFullName.Substring(0, us) : packageFullName;
+            string resKey = trimmed.Substring("ms-resource:".Length).TrimStart('/');
+
+            string[] candidates = new[]
+            {
+                "@{" + packageFullName + "?" + trimmed + "}",
+                "@{" + packageFullName + "?ms-resource://" + pkgName + "/Resources/" + resKey + "}",
+                "@{" + packageFullName + "?ms-resource://" + pkgName + "/" + resKey + "}",
+                "@{" + packageFullName + "?ms-resource:///Resources/" + resKey + "}"
+            };
+
+            foreach (string c in candidates)
+            {
+                string resolved = ResolveIndirectString(c);
+                if (!string.IsNullOrWhiteSpace(resolved) &&
+                    !resolved.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase) &&
+                    !resolved.StartsWith("@{", StringComparison.Ordinal))
+                {
+                    return resolved;
+                }
+            }
+            return string.Empty;
+        }
+
         public static bool ScheduleDeleteOnReboot(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath)) return false;

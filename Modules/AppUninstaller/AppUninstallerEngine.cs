@@ -214,7 +214,7 @@ namespace CleanGuard.Modules.AppUninstaller
                     string logoPath = string.Empty;
                     string pubDisplay = CleanAppxPublisher(p.Publisher);
 
-                    TryReadAppxManifestInfo(p.InstallLocation, ref friendlyName, ref pubDisplay, out logoPath);
+                    TryReadAppxManifestInfo(p.PackageFullName, p.InstallLocation, ref friendlyName, ref pubDisplay, out logoPath);
 
                     int dateSortKey;
                     string dateText = FormatInstallDate("", p.InstallLocation, out dateSortKey);
@@ -1586,7 +1586,7 @@ namespace CleanGuard.Modules.AppUninstaller
             catch { }
         }
 
-        private static void TryReadAppxManifestInfo(string installLoc, ref string friendlyName, ref string pubDisplay, out string logoPath)
+        private static void TryReadAppxManifestInfo(string packageFullName, string installLoc, ref string friendlyName, ref string pubDisplay, out string logoPath)
         {
             logoPath = string.Empty;
             if (string.IsNullOrWhiteSpace(installLoc)) return;
@@ -1599,27 +1599,34 @@ namespace CleanGuard.Modules.AppUninstaller
                 Match mName = Regex.Match(xml, @"<DisplayName>([^<]+)</DisplayName>", RegexOptions.IgnoreCase);
                 if (mName.Success)
                 {
-                    string v = mName.Groups[1].Value.Trim();
-                    if (!string.IsNullOrEmpty(v) && !v.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                    string v = NativeMethods.ResolveAppxResourceString(packageFullName, mName.Groups[1].Value);
+                    if (!string.IsNullOrEmpty(v))
                         friendlyName = v;
                 }
 
                 Match mPub = Regex.Match(xml, @"<PublisherDisplayName>([^<]+)</PublisherDisplayName>", RegexOptions.IgnoreCase);
                 if (mPub.Success)
                 {
-                    string pv = mPub.Groups[1].Value.Trim();
-                    if (!string.IsNullOrEmpty(pv) && !pv.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+                    string pv = NativeMethods.ResolveAppxResourceString(packageFullName, mPub.Groups[1].Value);
+                    if (!string.IsNullOrEmpty(pv))
                         pubDisplay = pv;
                 }
 
-                Match mLogo = Regex.Match(xml, @"<Logo>([^<]+)</Logo>", RegexOptions.IgnoreCase);
-                if (mLogo.Success)
+                string[] logoPatterns = new[]
                 {
+                    @"Square44x44Logo=""([^""]+)""",
+                    @"<Logo>([^<]+)</Logo>"
+                };
+                foreach (string pat in logoPatterns)
+                {
+                    Match mLogo = Regex.Match(xml, pat, RegexOptions.IgnoreCase);
+                    if (!mLogo.Success) continue;
                     string rel = mLogo.Groups[1].Value.Trim().Replace('/', '\\');
                     string exact = Path.Combine(installLoc, rel);
                     if (File.Exists(exact))
                     {
                         logoPath = exact;
+                        break;
                     }
                     else
                     {
@@ -1628,8 +1635,18 @@ namespace CleanGuard.Modules.AppUninstaller
                         string ext = Path.GetExtension(exact);
                         if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                         {
-                            string candidate = Directory.GetFiles(dir, stem + "*" + ext).FirstOrDefault();
-                            if (!string.IsNullOrEmpty(candidate)) logoPath = candidate;
+                            string[] candidates = Directory.GetFiles(dir, stem + "*" + ext);
+                            string candidate = candidates.FirstOrDefault(f =>
+                                f.IndexOf("contrast", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                (f.IndexOf("scale-100", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 f.IndexOf("targetsize-48", StringComparison.OrdinalIgnoreCase) >= 0))
+                                ?? candidates.FirstOrDefault(f => f.IndexOf("contrast", StringComparison.OrdinalIgnoreCase) < 0)
+                                ?? candidates.FirstOrDefault();
+                            if (!string.IsNullOrEmpty(candidate))
+                            {
+                                logoPath = candidate;
+                                break;
+                            }
                         }
                     }
                 }

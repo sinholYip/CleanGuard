@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CleanGuard.Core;
 using CleanGuard.Services;
 using Microsoft.Win32;
@@ -356,7 +360,11 @@ namespace CleanGuard.Modules.StartupManager
                                     continue;
 
                                 string dispName = Convert.ToString(sk.GetValue("DisplayName") ?? svcName);
-                                if (dispName.StartsWith("@")) dispName = svcName;
+                                if (dispName.StartsWith("@"))
+                                {
+                                    string resolvedSvc = NativeMethods.ResolveIndirectString(dispName);
+                                    dispName = !string.IsNullOrWhiteSpace(resolvedSvc) ? resolvedSvc : svcName;
+                                }
 
                                 StartupEntry entry = BuildEntryMetadata(
                                     "SVC\\" + svcName,
@@ -411,6 +419,11 @@ namespace CleanGuard.Modules.StartupManager
                         return;
                     }
                 }
+                if (!includeMicrosoft && folderPath.StartsWith(@"\SoftLanding", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Windows 系统内容推送/推荐通知内部任务
+                    return;
+                }
 
                 dynamic tasks = folder.GetTasks(1);
                 foreach (dynamic task in tasks)
@@ -424,22 +437,47 @@ namespace CleanGuard.Modules.StartupManager
 
                         bool enabled = Convert.ToBoolean(task.Enabled);
                         string rawExec = string.Empty;
+                        string comClassId = string.Empty;
                         string author = string.Empty;
+                        string regDesc = string.Empty;
 
                         try
                         {
                             dynamic def = task.Definition;
                             try { author = Convert.ToString(def.RegistrationInfo.Author ?? ""); } catch { }
+                            try { regDesc = Convert.ToString(def.RegistrationInfo.Description ?? ""); } catch { }
+                            if (!string.IsNullOrWhiteSpace(regDesc))
+                            {
+                                string resolvedDesc = NativeMethods.ResolveIndirectString(regDesc);
+                                if (!string.IsNullOrWhiteSpace(resolvedDesc)) regDesc = resolvedDesc;
+                            }
+                            if (!string.IsNullOrWhiteSpace(author))
+                            {
+                                string resolvedAuthor = NativeMethods.ResolveIndirectString(author);
+                                if (!string.IsNullOrWhiteSpace(resolvedAuthor)) author = resolvedAuthor;
+                            }
+
                             foreach (dynamic act in def.Actions)
                             {
                                 try
                                 {
-                                    string p = Convert.ToString(act.Path ?? "");
-                                    string a = Convert.ToString(act.Arguments ?? "");
-                                    if (!string.IsNullOrWhiteSpace(p))
+                                    int actType = 0;
+                                    try { actType = Convert.ToInt32(act.Type); } catch { }
+                                    if (actType == 5) // TASK_ACTION_COM_HANDLER
                                     {
-                                        rawExec = (p + " " + a).Trim();
-                                        break;
+                                        string cid = Convert.ToString(act.ClassId ?? "");
+                                        if (!string.IsNullOrWhiteSpace(cid) && string.IsNullOrWhiteSpace(comClassId))
+                                            comClassId = cid;
+                                    }
+                                    else
+                                    {
+                                        string p = Convert.ToString(act.Path ?? "");
+                                        string a = Convert.ToString(act.Arguments ?? "");
+                                        if (!string.IsNullOrWhiteSpace(p))
+                                        {
+                                            rawExec = (p + " " + a).Trim();
+                                            break;
+                                        }
                                     }
                                 }
                                 catch { }
@@ -447,12 +485,47 @@ namespace CleanGuard.Modules.StartupManager
                         }
                         catch { }
 
+                        string comPkgDisplayName = string.Empty;
+                        string comPkgPublisher = string.Empty;
+                        ImageSource comPkgIcon = null;
+                        bool comIsMicrosoft = false;
+
+                        if (string.IsNullOrWhiteSpace(rawExec) && !string.IsNullOrWhiteSpace(comClassId))
+                        {
+                            string comDll = ResolveComServerPath(comClassId);
+                            if (!string.IsNullOrWhiteSpace(comDll))
+                            {
+                                rawExec = comDll;
+                            }
+                            else
+                            {
+                                string pkgFull = ResolvePackagedComPackage(comClassId);
+                                if (!string.IsNullOrWhiteSpace(pkgFull))
+                                {
+                                    comIsMicrosoft = pkgFull.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) ||
+                                                     pkgFull.StartsWith("MicrosoftWindows.", StringComparison.OrdinalIgnoreCase);
+                                    UwpPackageInfo pkgInfo = TryGetUwpPackageInfoByFullName(pkgFull);
+                                    if (pkgInfo != null)
+                                    {
+                                        comPkgDisplayName = pkgInfo.DisplayName;
+                                        comPkgPublisher = pkgInfo.Publisher;
+                                        comPkgIcon = pkgInfo.Icon;
+                                    }
+                                    if (string.IsNullOrWhiteSpace(comPkgPublisher) && comIsMicrosoft)
+                                        comPkgPublisher = "Microsoft Corporation";
+                                }
+                            }
+                        }
+
                         if (string.IsNullOrWhiteSpace(rawExec)) rawExec = taskPath;
                         string exePath = PrivilegeHelper.ExtractExecutableFromCommand(rawExec);
 
+                        string cleanTaskName = CleanScheduledTaskDisplayName(taskName);
+                        bool isSoftLanding = taskPath.StartsWith(@"\SoftLanding", StringComparison.OrdinalIgnoreCase);
+
                         StartupEntry entry = BuildEntryMetadata(
                             "TASK\\" + taskPath,
-                            taskName,
+                            cleanTaskName,
                             rawExec,
                             exePath,
                             "计划任务 (" + taskPath + ")",
@@ -462,11 +535,44 @@ namespace CleanGuard.Modules.StartupManager
                             true);
 
                         entry.EntryInternalName = taskPath;
+
+                        if (isSoftLanding)
+                        {
+                            entry.IsMicrosoft = true;
+                            entry.Name = "Windows 系统提示与推荐 (" + cleanTaskName + ")";
+                            if (string.IsNullOrWhiteSpace(entry.Publisher)) entry.Publisher = "Microsoft Corporation";
+                            if (string.IsNullOrWhiteSpace(entry.Description) || entry.Description == rawExec)
+                                entry.Description = "Windows 内容推送与通知刷新任务 (" + taskPath + ")";
+                        }
+                        else if (!string.IsNullOrWhiteSpace(comPkgDisplayName))
+                        {
+                            entry.Name = string.Format("{0} ({1})", comPkgDisplayName, cleanTaskName);
+                            if (comPkgIcon != null) entry.AppIcon = comPkgIcon;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(entry.Description) &&
+                                 !string.Equals(entry.Description, rawExec, StringComparison.OrdinalIgnoreCase) &&
+                                 !string.Equals(entry.Description, cleanTaskName, StringComparison.OrdinalIgnoreCase) &&
+                                 cleanTaskName.IndexOf(entry.Description, StringComparison.OrdinalIgnoreCase) < 0 &&
+                                 entry.Description.Length <= 42)
+                        {
+                            // 若任务名本身较晦涩（如 Autorun for xxx / StartCN），补全程序真实名称
+                            entry.Name = string.Format("{0} ({1})", entry.Description, cleanTaskName);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(regDesc) &&
+                            (string.IsNullOrWhiteSpace(entry.Description) || entry.Description == rawExec))
+                        {
+                            entry.Description = regDesc;
+                        }
+
+                        if (comIsMicrosoft) entry.IsMicrosoft = true;
+                        if (!string.IsNullOrWhiteSpace(comPkgPublisher) && string.IsNullOrWhiteSpace(entry.Publisher))
+                            entry.Publisher = comPkgPublisher;
                         if (!string.IsNullOrWhiteSpace(author) && string.IsNullOrWhiteSpace(entry.Publisher))
                             entry.Publisher = author;
 
                         if (entry.IsMicrosoft && !includeMicrosoft &&
-                            taskPath.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase))
+                            (taskPath.StartsWith(@"\Microsoft\", StringComparison.OrdinalIgnoreCase) || isSoftLanding || comIsMicrosoft))
                             continue;
 
                         list.Add(entry);
@@ -487,6 +593,10 @@ namespace CleanGuard.Modules.StartupManager
                         {
                             EnumerateTaskFolder(sub, list, includeMicrosoft);
                         }
+                        continue;
+                    }
+                    if (!includeMicrosoft && subPath.StartsWith(@"\SoftLanding", StringComparison.OrdinalIgnoreCase))
+                    {
                         continue;
                     }
                     EnumerateTaskFolder(sub, list, includeMicrosoft);
@@ -810,9 +920,225 @@ namespace CleanGuard.Modules.StartupManager
             return true;
         }
 
+        private sealed class UwpPackageInfo
+        {
+            public string PackageFullName;
+            public string DisplayName;
+            public string Publisher;
+            public string InstallLocation;
+            public ImageSource Icon;
+        }
+
+        private static Dictionary<string, UwpPackageInfo> BuildUwpPackageFamilyMap()
+        {
+            Dictionary<string, UwpPackageInfo> map = new Dictionary<string, UwpPackageInfo>(StringComparer.OrdinalIgnoreCase);
+            const string repoPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+            try
+            {
+                using (RegistryKey root = Registry.CurrentUser.OpenSubKey(repoPath, false))
+                {
+                    if (root == null) return map;
+                    foreach (string pkgFull in root.GetSubKeyNames())
+                    {
+                        int firstUs = pkgFull.IndexOf('_');
+                        int lastUs = pkgFull.LastIndexOf('_');
+                        if (firstUs <= 0 || lastUs <= firstUs) continue;
+                        string family = pkgFull.Substring(0, firstUs) + "_" + pkgFull.Substring(lastUs + 1);
+                        if (map.ContainsKey(family)) continue;
+
+                        UwpPackageInfo info = ReadUwpPackageInfoFromKey(root, pkgFull);
+                        if (info != null) map[family] = info;
+                    }
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        private static UwpPackageInfo TryGetUwpPackageInfoByFullName(string pkgFull)
+        {
+            if (string.IsNullOrWhiteSpace(pkgFull)) return null;
+            const string repoPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+            try
+            {
+                using (RegistryKey root = Registry.CurrentUser.OpenSubKey(repoPath, false))
+                {
+                    if (root == null) return null;
+                    return ReadUwpPackageInfoFromKey(root, pkgFull);
+                }
+            }
+            catch { return null; }
+        }
+
+        private static UwpPackageInfo ReadUwpPackageInfoFromKey(RegistryKey repoRoot, string pkgFull)
+        {
+            try
+            {
+                using (RegistryKey pk = repoRoot.OpenSubKey(pkgFull, false))
+                {
+                    if (pk == null) return null;
+                    string rawDisplay = Convert.ToString(pk.GetValue("DisplayName") ?? "");
+                    string rootFolder = Convert.ToString(pk.GetValue("PackageRootFolder") ?? "");
+                    string displayName = NativeMethods.ResolveAppxResourceString(pkgFull, rawDisplay);
+                    string publisher = string.Empty;
+                    string logoPath = string.Empty;
+
+                    if (!string.IsNullOrWhiteSpace(rootFolder))
+                    {
+                        string manifest = Path.Combine(rootFolder, "AppxManifest.xml");
+                        if (File.Exists(manifest))
+                        {
+                            try
+                            {
+                                string xml = File.ReadAllText(manifest, Encoding.UTF8);
+                                if (string.IsNullOrWhiteSpace(displayName))
+                                {
+                                    Match mName = Regex.Match(xml, @"<DisplayName>([^<]+)</DisplayName>", RegexOptions.IgnoreCase);
+                                    if (mName.Success)
+                                    {
+                                        displayName = NativeMethods.ResolveAppxResourceString(pkgFull, mName.Groups[1].Value);
+                                    }
+                                }
+                                Match mPub = Regex.Match(xml, @"<PublisherDisplayName>([^<]+)</PublisherDisplayName>", RegexOptions.IgnoreCase);
+                                if (mPub.Success)
+                                {
+                                    publisher = NativeMethods.ResolveAppxResourceString(pkgFull, mPub.Groups[1].Value);
+                                }
+                                logoPath = ResolveAppxLogoPath(rootFolder, xml);
+                            }
+                            catch { }
+                        }
+                    }
+
+                    return new UwpPackageInfo
+                    {
+                        PackageFullName = pkgFull,
+                        DisplayName = displayName,
+                        Publisher = publisher,
+                        InstallLocation = rootFolder,
+                        Icon = LoadBitmapIconOrNull(logoPath)
+                    };
+                }
+            }
+            catch { return null; }
+        }
+
+        private static string ResolveAppxLogoPath(string rootFolder, string manifestXml)
+        {
+            string[] patterns = new[]
+            {
+                @"Square44x44Logo=""([^""]+)""",
+                @"<Logo>([^<]+)</Logo>"
+            };
+            foreach (string pat in patterns)
+            {
+                Match m = Regex.Match(manifestXml, pat, RegexOptions.IgnoreCase);
+                if (!m.Success) continue;
+                string rel = m.Groups[1].Value.Trim().Replace('/', '\\');
+                string exact = Path.Combine(rootFolder, rel);
+                if (File.Exists(exact)) return exact;
+
+                string dir = Path.GetDirectoryName(exact);
+                string stem = Path.GetFileNameWithoutExtension(exact);
+                string ext = Path.GetExtension(exact);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    string[] candidates = Directory.GetFiles(dir, stem + "*" + ext);
+                    string preferred = candidates.FirstOrDefault(f =>
+                        f.IndexOf("contrast", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        (f.IndexOf("scale-100", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         f.IndexOf("targetsize-48", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         f.IndexOf("targetsize-32", StringComparison.OrdinalIgnoreCase) >= 0))
+                        ?? candidates.FirstOrDefault(f => f.IndexOf("contrast", StringComparison.OrdinalIgnoreCase) < 0)
+                        ?? candidates.FirstOrDefault();
+                    if (!string.IsNullOrEmpty(preferred)) return preferred;
+                }
+            }
+            return string.Empty;
+        }
+
+        private static ImageSource LoadBitmapIconOrNull(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            try
+            {
+                BitmapImage bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 36;
+                bmp.UriSource = new Uri(path, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch { return null; }
+        }
+
+        private static string ResolveComServerPath(string classId)
+        {
+            string[] subKeys = new[]
+            {
+                @"CLSID\" + classId + @"\InprocServer32",
+                @"CLSID\" + classId + @"\LocalServer32"
+            };
+            foreach (string sk in subKeys)
+            {
+                try
+                {
+                    using (RegistryKey key = Registry.ClassesRoot.OpenSubKey(sk, false))
+                    {
+                        if (key == null) continue;
+                        string raw = Convert.ToString(key.GetValue(null) ?? "").Trim();
+                        if (!string.IsNullOrWhiteSpace(raw))
+                        {
+                            return Environment.ExpandEnvironmentVariables(raw);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return string.Empty;
+        }
+
+        private static string ResolvePackagedComPackage(string classId)
+        {
+            RegistryKey[] roots = new[] { Registry.LocalMachine, Registry.CurrentUser };
+            string sub = @"SOFTWARE\Classes\PackagedCom\ClassIndex\" + classId;
+            foreach (RegistryKey root in roots)
+            {
+                try
+                {
+                    using (RegistryKey key = root.OpenSubKey(sub, false))
+                    {
+                        if (key == null) continue;
+                        string[] names = key.GetSubKeyNames();
+                        if (names != null && names.Length > 0)
+                            return names[names.Length - 1];
+                    }
+                }
+                catch { }
+            }
+            return string.Empty;
+        }
+
+        private static string CleanScheduledTaskDisplayName(string taskName)
+        {
+            if (string.IsNullOrWhiteSpace(taskName)) return string.Empty;
+            string s = taskName.Trim();
+            // 去除末尾的 _{GUID} / -{GUID}
+            s = Regex.Replace(s, @"[_-]?\{[0-9a-fA-F-]{32,36}\}$", "");
+            // 去除末尾的 -S-1-5-21-... 用户 SID
+            s = Regex.Replace(s, @"[_-]?S-1-5-21-[0-9-]+$", "", RegexOptions.IgnoreCase);
+            // 去除末尾的 -128000000001627409-render 等随机触发 ID
+            s = Regex.Replace(s, @"-\d{12,}(-[a-zA-Z]+)?$", "");
+            s = s.Trim(' ', '-', '_');
+            return string.IsNullOrWhiteSpace(s) ? taskName : s;
+        }
+
         private void LoadUwpStartupTasks(List<StartupEntry> list)
         {
             string basePath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
+            Dictionary<string, UwpPackageInfo> pkgMap = BuildUwpPackageFamilyMap();
             try
             {
                 using (RegistryKey root = Registry.CurrentUser.OpenSubKey(basePath, false))
@@ -825,6 +1151,9 @@ namespace CleanGuard.Modules.StartupManager
                             using (RegistryKey pkgKey = root.OpenSubKey(pkgFamily, false))
                             {
                                 if (pkgKey == null) continue;
+                                UwpPackageInfo pkgInfo;
+                                pkgMap.TryGetValue(pkgFamily, out pkgInfo);
+
                                 foreach (string sub in pkgKey.GetSubKeyNames())
                                 {
                                     using (RegistryKey taskKey = pkgKey.OpenSubKey(sub, false))
@@ -836,21 +1165,33 @@ namespace CleanGuard.Modules.StartupManager
                                         int stateVal = Convert.ToInt32(stateObj);
                                         // 2 = 已启用, 1 = 用户禁用, 0 = 默认禁用
                                         bool enabled = (stateVal == 2);
-                                        string friendlyName = pkgFamily;
+                                        string fallbackName = pkgFamily;
                                         int under = pkgFamily.IndexOf('_');
-                                        if (under > 0) friendlyName = pkgFamily.Substring(0, under);
+                                        if (under > 0) fallbackName = pkgFamily.Substring(0, under);
+
+                                        string displayName = (pkgInfo != null && !string.IsNullOrWhiteSpace(pkgInfo.DisplayName))
+                                            ? pkgInfo.DisplayName
+                                            : fallbackName;
+
+                                        bool isMs = fallbackName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase) ||
+                                                    fallbackName.StartsWith("MicrosoftWindows.", StringComparison.OrdinalIgnoreCase) ||
+                                                    (pkgInfo != null && !string.IsNullOrWhiteSpace(pkgInfo.Publisher) &&
+                                                     pkgInfo.Publisher.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                                        string publisher = (pkgInfo != null && !string.IsNullOrWhiteSpace(pkgInfo.Publisher))
+                                            ? pkgInfo.Publisher
+                                            : (isMs ? "Microsoft Corporation" : "Microsoft Store App");
 
                                         string fullSub = basePath + @"\" + pkgFamily + @"\" + sub;
-                                        bool isMs = friendlyName.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase);
 
                                         StartupEntry entry = new StartupEntry
                                         {
                                             UniqueKey = "UWP\\" + pkgFamily + "\\" + sub,
-                                            Name = friendlyName + " (商店应用)",
-                                            Description = "UWP / MSIX 应用自启任务 (" + sub + ")",
-                                            Publisher = isMs ? "Microsoft Corporation" : "Microsoft Store App",
+                                            Name = displayName,
+                                            Description = "UWP / MSIX 商店应用自启 (" + sub + ")",
+                                            Publisher = publisher,
                                             RawCommand = pkgFamily + " / " + sub,
-                                            ExecutablePath = "",
+                                            ExecutablePath = (pkgInfo != null ? (pkgInfo.InstallLocation ?? "") : ""),
                                             LocationLabel = "商店应用自启 (UWP)",
                                             Category = StartupTabCategory.Startup,
                                             SourceKind = StartupSourceKind.UwpStartupTask,
@@ -860,7 +1201,7 @@ namespace CleanGuard.Modules.StartupManager
                                             RequiresAdmin = false,
                                             RegSubKeyPath = fullSub,
                                             EntryInternalName = sub,
-                                            AppIcon = IconHelper.GetFileIcon("")
+                                            AppIcon = (pkgInfo != null && pkgInfo.Icon != null) ? pkgInfo.Icon : IconHelper.GetFileIcon("")
                                         };
                                         list.Add(entry);
                                     }
