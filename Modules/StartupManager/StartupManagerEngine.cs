@@ -927,6 +927,30 @@ namespace CleanGuard.Modules.StartupManager
             public string Publisher;
             public string InstallLocation;
             public ImageSource Icon;
+            public bool IsMainPackage;
+            public Version ParsedVersion;
+        }
+
+        private static Version ParsePackageVersion(string pkgFull)
+        {
+            if (string.IsNullOrWhiteSpace(pkgFull)) return new Version(0, 0, 0, 0);
+            string[] parts = pkgFull.Split('_');
+            Version v;
+            if (parts.Length >= 2 && Version.TryParse(parts[1], out v)) return v;
+            return new Version(0, 0, 0, 0);
+        }
+
+        private static bool IsBetterUwpCandidate(UwpPackageInfo candidate, UwpPackageInfo existing)
+        {
+            if (existing == null) return true;
+            if (candidate.IsMainPackage != existing.IsMainPackage) return candidate.IsMainPackage;
+            bool candHasName = !string.IsNullOrWhiteSpace(candidate.DisplayName);
+            bool exHasName = !string.IsNullOrWhiteSpace(existing.DisplayName);
+            if (candHasName != exHasName) return candHasName;
+            bool candHasIcon = candidate.Icon != null;
+            bool exHasIcon = existing.Icon != null;
+            if (candHasIcon != exHasIcon) return candHasIcon;
+            return candidate.ParsedVersion > existing.ParsedVersion;
         }
 
         private static Dictionary<string, UwpPackageInfo> BuildUwpPackageFamilyMap()
@@ -938,16 +962,31 @@ namespace CleanGuard.Modules.StartupManager
                 using (RegistryKey root = Registry.CurrentUser.OpenSubKey(repoPath, false))
                 {
                     if (root == null) return map;
-                    foreach (string pkgFull in root.GetSubKeyNames())
+                    string[] allNames = root.GetSubKeyNames();
+                    // 第一轮优先处理主包（含 "__" 表示 ResourceId 为空），避免 split 资源包抢占同名 Family
+                    Array.Sort(allNames, delegate(string a, string b)
+                    {
+                        bool aMain = a.IndexOf("__", StringComparison.Ordinal) >= 0;
+                        bool bMain = b.IndexOf("__", StringComparison.Ordinal) >= 0;
+                        if (aMain != bMain) return aMain ? -1 : 1;
+                        return ParsePackageVersion(b).CompareTo(ParsePackageVersion(a));
+                    });
+
+                    foreach (string pkgFull in allNames)
                     {
                         int firstUs = pkgFull.IndexOf('_');
                         int lastUs = pkgFull.LastIndexOf('_');
                         if (firstUs <= 0 || lastUs <= firstUs) continue;
                         string family = pkgFull.Substring(0, firstUs) + "_" + pkgFull.Substring(lastUs + 1);
-                        if (map.ContainsKey(family)) continue;
+
+                        bool isMain = pkgFull.IndexOf("__", StringComparison.Ordinal) >= 0;
+                        UwpPackageInfo existing;
+                        if (map.TryGetValue(family, out existing) && existing.IsMainPackage && !isMain)
+                            continue;
 
                         UwpPackageInfo info = ReadUwpPackageInfoFromKey(root, pkgFull);
-                        if (info != null) map[family] = info;
+                        if (info != null && IsBetterUwpCandidate(info, existing))
+                            map[family] = info;
                     }
                 }
             }
@@ -1016,7 +1055,9 @@ namespace CleanGuard.Modules.StartupManager
                         DisplayName = displayName,
                         Publisher = publisher,
                         InstallLocation = rootFolder,
-                        Icon = LoadBitmapIconOrNull(logoPath)
+                        Icon = LoadBitmapIconOrNull(logoPath),
+                        IsMainPackage = pkgFull.IndexOf("__", StringComparison.Ordinal) >= 0,
+                        ParsedVersion = ParsePackageVersion(pkgFull)
                     };
                 }
             }
@@ -1104,6 +1145,9 @@ namespace CleanGuard.Modules.StartupManager
         {
             RegistryKey[] roots = new[] { Registry.LocalMachine, Registry.CurrentUser };
             string sub = @"SOFTWARE\Classes\PackagedCom\ClassIndex\" + classId;
+            const string repoPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+
+            List<string> candidates = new List<string>();
             foreach (RegistryKey root in roots)
             {
                 try
@@ -1113,12 +1157,39 @@ namespace CleanGuard.Modules.StartupManager
                         if (key == null) continue;
                         string[] names = key.GetSubKeyNames();
                         if (names != null && names.Length > 0)
-                            return names[names.Length - 1];
+                            candidates.AddRange(names);
                     }
                 }
                 catch { }
             }
-            return string.Empty;
+
+            if (candidates.Count == 0) return string.Empty;
+
+            // 按版本号降序排列，优先返回当前用户 Repository\Packages 中真实存在的最新版本包
+            candidates.Sort(delegate(string a, string b)
+            {
+                return ParsePackageVersion(b).CompareTo(ParsePackageVersion(a));
+            });
+
+            try
+            {
+                using (RegistryKey repoRoot = Registry.CurrentUser.OpenSubKey(repoPath, false))
+                {
+                    if (repoRoot != null)
+                    {
+                        foreach (string cand in candidates)
+                        {
+                            using (RegistryKey probe = repoRoot.OpenSubKey(cand, false))
+                            {
+                                if (probe != null) return cand;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return candidates[0];
         }
 
         private static string CleanScheduledTaskDisplayName(string taskName)

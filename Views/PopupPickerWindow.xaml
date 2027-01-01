@@ -30,7 +30,7 @@
                     Padding="16,9"
                     IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="7" Height="7" Fill="#60CDFF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <TextBlock Text="截图拦截模式" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
                     <Border Width="1" Height="12" Background="#454545" Margin="12,0" VerticalAlignment="Center"/>
                     <TextBlock Text="画面已锁定 · 移动鼠标框选弹窗并左键点击拦截 · Esc / 右键退出"
@@ -38,10 +38,10 @@
                 </StackPanel>
             </Border>
 
-            <!-- 核心覆盖框：Win11 系统蓝强调边框 -->
+            <!-- 核心覆盖框：跟随 Windows 系统强调色 -->
             <Border x:Name="HighlightBox"
                     Visibility="Collapsed"
-                    BorderBrush="#60CDFF"
+                    BorderBrush="{DynamicResource AccentBrush}"
                     BorderThickness="2"
                     Background="#B81C1C1C"
                     CornerRadius="6">
@@ -71,9 +71,9 @@
                                 VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
                                 IsHitTestVisible="False">
-                        <Border Background="#60CDFF" CornerRadius="4" Padding="14,6" HorizontalAlignment="Center">
+                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="14,6" HorizontalAlignment="Center">
                             <TextBlock Text="点击拦截此窗口"
-                                       Foreground="#000000"
+                                       Foreground="{DynamicResource TextOnAccentBrush}"
                                        FontSize="13"
                                        FontWeight="SemiBold"/>
                         </Border>

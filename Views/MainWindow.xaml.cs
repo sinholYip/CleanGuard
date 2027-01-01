@@ -278,13 +278,6 @@ namespace CleanGuard.Views
             }
         }
 
-        private void BtnHideToTray_Click(object sender, RoutedEventArgs e)
-        {
-            Hide();
-            ScheduleTrayMemoryTrim();
-            _app.Tray.ShowNotification("DAFT CLEAN 正在后台守护", "弹窗实时拦截已常驻系统托盘，按 Ctrl+Alt+B 可随时截图拦截弹窗。", System.Windows.Forms.ToolTipIcon.Info);
-        }
-
         private void MainWindow_Closing(object sender, CancelEventArgs e)
         {
             if (AppConfig.Current.MinimizeToTrayOnClose)
@@ -368,7 +361,9 @@ namespace CleanGuard.Views
             if (RootWindowBorder == null || IconWinMaxRestore == null) return;
             if (WindowState == WindowState.Maximized)
             {
-                RootWindowBorder.Padding = new Thickness(7);
+                Thickness border = SystemParameters.WindowResizeBorderThickness;
+                double pad = Math.Max(6.0, border.Left + 3.0);
+                RootWindowBorder.Padding = new Thickness(pad);
                 IconWinMaxRestore.Text = "\uE923";
             }
             else

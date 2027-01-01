@@ -218,7 +218,7 @@ namespace CleanGuard.Views
             }
             else
             {
-                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 205, 255));
+                HighlightBox.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
                 StateUnsupported.Visibility = Visibility.Collapsed;
                 StateHoverPrompt.Visibility = Visibility.Visible;
                 string privTag = (hit.IsElevated && !PrivilegeHelper.IsAdministrator()) ? " · 高权限窗口(需提权)" : "";

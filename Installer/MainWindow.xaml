@@ -38,7 +38,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="TxtBrandTitle" Text="DAFT CLEAN" FontSize="20" FontWeight="SemiBold" Foreground="#FFFFFF"/>
                             <Border Background="#2660CDFF" BorderBrush="#4D60CDFF" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="v2.1.0 · x64" Foreground="#60CDFF" FontSize="10.5"/>
+                                <TextBlock Text="v2.1.1 · x64" Foreground="#60CDFF" FontSize="10.5"/>
                             </Border>
                         </StackPanel>
                         <TextBlock x:Name="TxtBrandSubtitle" Text="五合一轻量级 Windows 清理、软件卸载、断网急救与弹窗防护套件"

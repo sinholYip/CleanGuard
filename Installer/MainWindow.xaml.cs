@@ -126,6 +126,7 @@ namespace CleanGuardSetup
                     {
                         TxtProgressTitle.Text = "安装完成！";
                         TxtProgressStatus.Text = "DAFT CLEAN 已准备就绪，随时为您清理垃圾、拦截弹窗与守护网络。";
+                        TxtProgressDetail.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(108, 203, 95));
                         TxtProgressDetail.Text = msg;
                         BtnSecondary.Visibility = Visibility.Collapsed;
                         BtnPrimary.Content = opts.LaunchAfterInstall ? "立即体验" : "完成";
@@ -134,6 +135,8 @@ namespace CleanGuardSetup
                     {
                         TxtProgressTitle.Text = "安装遇到问题";
                         TxtProgressStatus.Text = msg;
+                        TxtProgressDetail.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 153, 164));
+                        TxtProgressDetail.Text = "请检查目标目录是否被占用或杀毒软件拦截后点击重试。";
                         BtnSecondary.IsEnabled = true;
                         BtnPrimary.Content = "重试";
                     }

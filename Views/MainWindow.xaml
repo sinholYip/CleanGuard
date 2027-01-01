@@ -200,7 +200,7 @@
                                        TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
-                        <!-- 权限徽章 + 托盘按钮 + Win11 原生窗口控制按钮 -->
+                        <!-- 权限徽章 + Win11 原生窗口控制按钮 -->
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Stretch" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                             <Border x:Name="BadgeAdminActive"
                                     Background="{DynamicResource ControlBgBrush}"
@@ -208,6 +208,7 @@
                                     BorderThickness="1"
                                     CornerRadius="4"
                                     Padding="8,3"
+                                    Margin="0,0,8,0"
                                     VerticalAlignment="Center"
                                     Visibility="Collapsed">
                                 <StackPanel Orientation="Horizontal">
@@ -224,6 +225,7 @@
                             <Button x:Name="BtnElevateAdmin"
                                     Height="26"
                                     Padding="10,0"
+                                    Margin="0,0,8,0"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource OutlineSecondaryButton}"
                                     FontSize="11.5"
@@ -237,23 +239,6 @@
                                                Margin="0,0,5,0"
                                                VerticalAlignment="Center"/>
                                     <TextBlock Text="提权模式" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button Margin="6,0,6,0"
-                                    Height="26"
-                                    VerticalAlignment="Center"
-                                    Style="{StaticResource GhostLinkButton}"
-                                    FontSize="11.5"
-                                    ToolTip="最小化到系统托盘"
-                                    Click="BtnHideToTray_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE70D;"
-                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                               FontSize="10"
-                                               Margin="0,1,5,0"
-                                               VerticalAlignment="Center"/>
-                                    <TextBlock Text="收起至托盘" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
 
@@ -458,8 +443,8 @@
                                             </Border>
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding IsCaution}" Value="True">
-                                                    <Setter TargetName="AdvicePill" Property="Background" Value="#3B1E22"/>
-                                                    <Setter TargetName="AdviceTxt" Property="Foreground" Value="#FF99A4"/>
+                                                    <Setter TargetName="AdvicePill" Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                                    <Setter TargetName="AdviceTxt" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
@@ -470,7 +455,7 @@
                                 <StackPanel x:Name="EmptyJunkHint" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                                     <Path Data="M 4,7 H 20 M 9,7 V 4.5 H 15 V 7 M 6.5,7 L 7.5,19.5 H 16.5 L 17.5,7 M 10,11 V 16 M 14,11 V 16"
                                           Width="28" Height="28" Stretch="Uniform"
-                                          Stroke="#60CDFF" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     <TextBlock Text="点击「开始扫描」检测系统与软件垃圾" Foreground="{DynamicResource TextBodyBrush}" FontSize="13" FontWeight="Medium" Margin="0,12,0,0" HorizontalAlignment="Center"/>
                                     <TextBlock Text="支持安全清理临时文件、软件缓存、无效快捷方式与注册表残留" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
@@ -701,7 +686,7 @@
                                          TextChanged="StartupFilter_Changed"/>
                                 <Path Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.2,15.2 L 19.5,19.5"
                                       Width="13" Height="13" Stretch="Uniform"
-                                      Stroke="#9A9A9A" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
                                       IsHitTestVisible="False"/>
                                 <Button x:Name="BtnClearStartupSearch"
@@ -789,13 +774,13 @@
                                                 <Setter TargetName="RecBadge" Property="Opacity" Value="0.45"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Recommendation}" Value="RecommendDisable">
-                                                <Setter TargetName="RecBadge" Property="Background" Value="#266CCB5F"/>
-                                                <Setter TargetName="RecText" Property="Foreground" Value="#6CCB5F"/>
+                                                <Setter TargetName="RecBadge" Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                                <Setter TargetName="RecText" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
                                                 <Setter TargetName="RecText" Property="FontWeight" Value="SemiBold"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding Recommendation}" Value="RecommendDelete">
-                                                <Setter TargetName="RecBadge" Property="Background" Value="#3B1E22"/>
-                                                <Setter TargetName="RecText" Property="Foreground" Value="#FF99A4"/>
+                                                <Setter TargetName="RecBadge" Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                                <Setter TargetName="RecText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                                 <Setter TargetName="RecText" Property="FontWeight" Value="SemiBold"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
@@ -807,7 +792,7 @@
                             <StackPanel x:Name="EmptyStartupHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
                                 <Path Data="M 13,2 L 4,13 H 11 L 10,21 L 19,10 H 12 Z"
                                       Width="26" Height="26" Stretch="Uniform"
-                                      Stroke="#60CDFF" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="TxtEmptyStartupMsg" Text="当前筛选条件下没有匹配的启动项" Foreground="{DynamicResource TextBodyBrush}" FontSize="13" FontWeight="Medium" Margin="0,10,0,0" HorizontalAlignment="Center"/>
                                 <Button x:Name="BtnResetStartupFilter" Content="重置筛选条件" Style="{StaticResource OutlineSecondaryButton}" Height="28" Margin="0,10,0,0" HorizontalAlignment="Center" Click="BtnResetStartupFilter_Click"/>
@@ -904,7 +889,7 @@
                                          TextChanged="TbPopupRuleSearch_TextChanged"/>
                                 <Path Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.2,15.2 L 19.5,19.5"
                                       Width="12.5" Height="12.5" Stretch="Uniform"
-                                      Stroke="#9A9A9A" StrokeThickness="1.7" StrokeStartLineCap="Round"
+                                      Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
                                       IsHitTestVisible="False"/>
                                 <Button x:Name="BtnClearPopupSearch"
@@ -1032,7 +1017,7 @@
                                                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Opacity="0.72">
                                                             <Path Data="M 3,5 H 21 V 19 H 3 Z M 3,15 L 8,10 L 13,15 L 16,12 L 21,17"
                                                                   Width="20" Height="18" Stretch="Uniform"
-                                                                  Stroke="#9A9A9A" StrokeThickness="1.5"
+                                                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5"
                                                                   HorizontalAlignment="Center"/>
                                                             <TextBlock Text="无快照" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,0" HorizontalAlignment="Center"/>
                                                         </StackPanel>
@@ -1073,9 +1058,9 @@
                                                 <Setter TargetName="RecHeuristicBadge" Property="Visibility" Value="Collapsed"/>
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IsHighSuspicion}" Value="True">
-                                                <Setter TargetName="RecHeuristicBadge" Property="Background" Value="#382D14"/>
-                                                <Setter TargetName="RecHeuristicBadge" Property="BorderBrush" Value="#66FCE100"/>
-                                                <Setter TargetName="RecHeuristicText" Property="Foreground" Value="#FCE100"/>
+                                                <Setter TargetName="RecHeuristicBadge" Property="Background" Value="{DynamicResource WarningBgBrush}"/>
+                                                <Setter TargetName="RecHeuristicBadge" Property="BorderBrush" Value="{DynamicResource WarningBrush}"/>
+                                                <Setter TargetName="RecHeuristicText" Property="Foreground" Value="{DynamicResource WarningBrush}"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -1085,7 +1070,7 @@
                             <StackPanel x:Name="EmptyPopupRecordHint" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
                                 <Path Data="M 4,7 H 8 L 10,4.5 H 14 L 16,7 H 20 V 18.5 H 4 Z M 12,9.5 A 3.5,3.5 0 1 0 12,16.5 A 3.5,3.5 0 1 0 12,9.5 Z"
                                       Width="28" Height="26" Stretch="Uniform"
-                                      Stroke="#60CDFF" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 <TextBlock Text="暂无捕获记录" Foreground="{DynamicResource TextBodyBrush}" FontSize="13" FontWeight="Medium" Margin="0,12,0,0" HorizontalAlignment="Center"/>
                                 <TextBlock Text="后台将自动监控并抓拍一闪而过的右下角或置顶小弹窗" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Center"/>
@@ -1151,7 +1136,7 @@
                                                 <ColumnDefinition Width="80"/>
                                             </Grid.ColumnDefinitions>
 
-                                            <Ellipse x:Name="NetDot" Grid.Column="0" Width="7" Height="7" Fill="#8A8A8A" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                            <Ellipse x:Name="NetDot" Grid.Column="0" Width="7" Height="7" Fill="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" Text="{Binding DetailText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}"/>
 
@@ -1169,39 +1154,39 @@
                                     </Border>
                                     <DataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding State}" Value="Normal">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#6CCB5F"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#266CCB5F"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#6CCB5F"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource SuccessBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="Repaired">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#6CCB5F"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#266CCB5F"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#6CCB5F"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource SuccessBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="Anomaly">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#FF99A4"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#FF99A4"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FFFFFF"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="ManualRequired">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#FF99A4"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#3B1E22"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FF99A4"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="RepairFailed">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#FF99A4"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#3B1E22"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#FF99A4"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="Checking">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#60CDFF"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#2660CDFF"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#99EBFF"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource AccentBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource AccentTintBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                         </DataTrigger>
                                         <DataTrigger Binding="{Binding State}" Value="Repairing">
-                                            <Setter TargetName="NetDot" Property="Fill" Value="#60CDFF"/>
-                                            <Setter TargetName="NetBadge" Property="Background" Value="#2660CDFF"/>
-                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="#99EBFF"/>
+                                            <Setter TargetName="NetDot" Property="Fill" Value="{DynamicResource AccentBrush}"/>
+                                            <Setter TargetName="NetBadge" Property="Background" Value="{DynamicResource AccentTintBgBrush}"/>
+                                            <Setter TargetName="NetBadgeTxt" Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
@@ -1314,7 +1299,7 @@
                                          TextChanged="TbUninstallSearch_TextChanged"/>
                                 <Path Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 Z M 15.2,15.2 L 19.5,19.5"
                                       Width="12.5" Height="12.5" Stretch="Uniform"
-                                      Stroke="#9A9A9A" StrokeThickness="1.7" StrokeStartLineCap="Round"
+                                      Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
                                       IsHitTestVisible="False"/>
                                 <Button x:Name="BtnClearUninstallSearch"
@@ -1668,9 +1653,10 @@
                         MouseLeftButtonDown="ModalDrawerOverlay_BackgroundClick">
                     <Border Width="590"
                             MaxHeight="500"
-                            Background="{DynamicResource CardBgBrush}"
-                            BorderThickness="0"
-                            CornerRadius="12"
+                            Background="{DynamicResource ModalSurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
                             Padding="22,20"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -1683,11 +1669,13 @@
                             </Grid.RowDefinitions>
 
                             <DockPanel Grid.Row="0" Margin="0,0,0,14">
-                                <TextBlock x:Name="TxtDrawerTitle" Text="忽略区管理" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                <Button Content="✕" Width="28" Height="26" HorizontalAlignment="Right" Style="{StaticResource GhostLinkButton}" Click="BtnCloseDrawer_Click"/>
+                                <TextBlock x:Name="TxtDrawerTitle" Text="忽略区管理" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                <Button Width="28" Height="26" HorizontalAlignment="Right" Padding="0" Style="{StaticResource GhostLinkButton}" Click="BtnCloseDrawer_Click">
+                                    <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
+                                </Button>
                             </DockPanel>
 
-                            <Border Grid.Row="1" BorderThickness="0" CornerRadius="8" Background="{DynamicResource WinBgBrush}" MinHeight="220">
+                            <Border Grid.Row="1" BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource CardSubtleBrush}" MinHeight="220">
                                 <Grid>
                                     <ListBox x:Name="LbDrawerItems"
                                              BorderThickness="0"
@@ -1739,10 +1727,10 @@
                         MouseLeftButtonDown="SnapshotLightbox_Close">
                     <Border MaxWidth="760"
                             MaxHeight="560"
-                            Background="{DynamicResource CardBgBrush}"
+                            Background="{DynamicResource ModalSurfaceBrush}"
                             BorderBrush="{DynamicResource BorderStrongBrush}"
                             BorderThickness="1"
-                            CornerRadius="12"
+                            CornerRadius="8"
                             Padding="16"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -1755,9 +1743,11 @@
                             </Grid.RowDefinitions>
                             <DockPanel Grid.Row="0" Margin="0,0,0,12">
                                 <TextBlock x:Name="TxtLightboxTitle" Text="弹窗快照预览" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <Button Content="✕" Width="28" Height="26" HorizontalAlignment="Right" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondaryBrush}" Cursor="Hand" FocusVisualStyle="{x:Null}" Click="BtnCloseLightbox_Click"/>
+                                <Button Width="28" Height="26" HorizontalAlignment="Right" Padding="0" Style="{StaticResource GhostLinkButton}" Click="BtnCloseLightbox_Click">
+                                    <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
+                                </Button>
                             </DockPanel>
-                            <Border Grid.Row="1" Background="{DynamicResource CardSubtleBrush}" CornerRadius="8" Padding="6">
+                            <Border Grid.Row="1" Background="{DynamicResource CardSubtleBrush}" BorderBrush="{DynamicResource BorderLightBrush}" BorderThickness="1" CornerRadius="6" Padding="6">
                                 <Image x:Name="ImgLightboxPreview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                         </Grid>
