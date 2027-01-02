@@ -79,7 +79,7 @@
                                         Margin="10,4,0,0"
                                         VerticalAlignment="Center">
                                     <TextBlock x:Name="TxtVersionBadge"
-                                               Text="版本 2.2.0 · x64"
+                                               Text="版本 2.2.1 · x64"
                                                FontFamily="{StaticResource Win11FontSmall}"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{DynamicResource AccentTextBrush}"

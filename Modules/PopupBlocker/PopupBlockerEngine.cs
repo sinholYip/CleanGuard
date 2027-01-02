@@ -837,7 +837,7 @@ namespace CleanGuard.Modules.PopupBlocker
 
             if (!PrivilegeHelper.IsAdministrator())
             {
-                message = "启用或解除 IFEO 源头禁启需要管理员权限，请先点击右上角「提权模式」。";
+                message = "启用或解除 IFEO 源头禁启需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 

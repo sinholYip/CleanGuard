@@ -668,7 +668,7 @@ namespace CleanGuard.Modules.AppUninstaller
             }
 
             message = skippedAdmin > 0
-                ? string.Format("有 {0} 条系统级无效条目需要管理员权限才能删除，请先点击右上角「提权模式」。", skippedAdmin)
+                ? string.Format("有 {0} 条系统级无效条目需要管理员权限才能删除，请以管理员身份运行程序后再试。", skippedAdmin)
                 : "未能移除无效条目，请刷新后重试。";
             return false;
         }
@@ -706,7 +706,7 @@ namespace CleanGuard.Modules.AppUninstaller
             bool isLm = app.RegistryHiveTag != null && app.RegistryHiveTag.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase);
             if (isLm && !PrivilegeHelper.IsAdministrator())
             {
-                message = "移除 HKLM 系统级卸载条目需要管理员权限，请先点击右上角「提权模式」。";
+                message = "移除 HKLM 系统级卸载条目需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 

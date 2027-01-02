@@ -129,10 +129,6 @@ namespace CleanGuard.Views
 
         private void InitializePrivilegeAndSettingsUi()
         {
-            bool isAdmin = PrivilegeHelper.IsAdministrator();
-            BadgeAdminActive.Visibility = isAdmin ? Visibility.Visible : Visibility.Collapsed;
-            BtnElevateAdmin.Visibility = isAdmin ? Visibility.Collapsed : Visibility.Visible;
-
             RefreshGlobalToggleStates();
         }
 
@@ -266,20 +262,6 @@ namespace CleanGuard.Views
             if (int.TryParse(rb.Tag.ToString(), out idx))
             {
                 SwitchToTab(idx);
-            }
-        }
-
-        private void BtnElevateAdmin_Click(object sender, RoutedEventArgs e)
-        {
-            int curTab = NavStartup.IsChecked == true ? 1 :
-                         NavPopup.IsChecked == true ? 2 :
-                         NavNetwork.IsChecked == true ? 3 :
-                         NavUninstall.IsChecked == true ? 4 :
-                         NavSettings.IsChecked == true ? 5 : 0;
-
-            if (PrivilegeHelper.RestartAsAdministrator("--tab=" + curTab))
-            {
-                _app.ExitApplicationCompletely();
             }
         }
 
@@ -1224,7 +1206,7 @@ namespace CleanGuard.Views
                 if (!FluentDialog.Confirm(
                     this,
                     "权限提示",
-                    "部分系统服务或全局启动项需要管理员权限才能禁用。\n是否先仅优化当前用户权限可修改的项目？（也可点击右上角「提权至管理员」后一键全部优化）",
+                    "部分系统服务或全局启动项需要管理员权限才能禁用。\n是否先仅优化当前用户权限可修改的项目？（也可以管理员身份运行程序后一键全部优化）",
                     "仅优化当前权限项",
                     "取消",
                     false))

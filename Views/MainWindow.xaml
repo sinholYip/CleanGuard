@@ -76,49 +76,8 @@
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </Grid>
 
-                <!-- 右：权限状态 + 46x48 Win11 原生标题栏按钮 -->
+                <!-- 右：46x48 Win11 原生标题栏按钮 -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Stretch" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Border x:Name="BadgeAdminActive"
-                            Background="{DynamicResource ControlBgBrush}"
-                            BorderBrush="{DynamicResource CardStrokeBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4"
-                            Padding="8,4"
-                            Margin="0,0,8,0"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE73E;"
-                                       FontFamily="{StaticResource Win11FontIcons}"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource SuccessBrush}"
-                                       Margin="0,0,6,0"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="管理员" FontFamily="{StaticResource Win11FontSmall}" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Button x:Name="BtnElevateAdmin"
-                            Height="28"
-                            Padding="10,0"
-                            Margin="0,0,8,0"
-                            VerticalAlignment="Center"
-                            Style="{StaticResource OutlineSecondaryButton}"
-                            FontFamily="{StaticResource Win11FontSmall}"
-                            FontSize="12"
-                            ToolTip="管理系统服务、计划任务、HOSTS 修复与免 UAC 自启建议在管理员权限下执行"
-                            Click="BtnElevateAdmin_Click">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xEA18;"
-                                       FontFamily="{StaticResource Win11FontIcons}"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource AccentTextBrush}"
-                                       Margin="0,0,6,0"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="提权模式" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
                     <Button x:Name="BtnWinMinimize" Style="{StaticResource WindowChromeButton}" ToolTip="最小化" Click="BtnWinMinimize_Click">
                         <TextBlock Text="&#xE921;" FontFamily="{StaticResource Win11FontIcons}" FontSize="10"/>
                     </Button>
@@ -1707,7 +1666,7 @@
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource TextPrimaryBrush}"
                                            VerticalAlignment="Center"/>
-                                <TextBlock Text="DAFT CLEAN v2.2.0"
+                                <TextBlock Text="DAFT CLEAN v2.2.1"
                                            Grid.Column="1"
                                            FontFamily="{StaticResource Win11FontSmall}"
                                            FontSize="12"

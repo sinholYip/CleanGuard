@@ -104,7 +104,7 @@ namespace CleanGuard.Modules.StartupManager
             message = string.Empty;
             if (entry.RequiresAdmin && !PrivilegeHelper.IsAdministrator())
             {
-                message = "修改系统全局启动项/服务/计划任务需要管理员权限，请点击右上角「提权运行」。";
+                message = "修改系统全局启动项/服务/计划任务需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 
@@ -176,7 +176,7 @@ namespace CleanGuard.Modules.StartupManager
             message = string.Empty;
             if (entry.RequiresAdmin && !PrivilegeHelper.IsAdministrator())
             {
-                message = "删除该项需要管理员权限，请先点击右上角「提权运行」。";
+                message = "删除该项需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 

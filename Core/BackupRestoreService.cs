@@ -223,7 +223,7 @@ namespace CleanGuard.Core
         {
             if (!PrivilegeHelper.IsAdministrator())
             {
-                message = "还原系统 HOSTS 文件需要管理员权限，请先点击右上角「提权模式」。";
+                message = "还原系统 HOSTS 文件需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 
@@ -241,7 +241,7 @@ namespace CleanGuard.Core
         {
             if (!PrivilegeHelper.IsAdministrator())
             {
-                message = "还原网卡 DNS 配置需要管理员权限，请先点击右上角「提权模式」。";
+                message = "还原网卡 DNS 配置需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 

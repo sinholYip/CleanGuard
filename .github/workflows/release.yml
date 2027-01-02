@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v2.2.0)'
+        description: 'Release tag (e.g. v2.2.1)'
         required: true
-        default: 'v2.2.0'
+        default: 'v2.2.1'
 
 permissions:
   contents: write
@@ -48,6 +48,7 @@ jobs:
           ## DAFT CLEAN $tag
 
           ### 更新亮点
+          - **标题栏精简**：移除主窗口右上角「管理员 / 提权模式」徽章与按钮，标题栏右侧仅保留 Win11 原生窗口控制按钮，并同步更新相关权限提示文案
           - **Windows 11 WinUI 3 Fluent 全量重设计**：按 Win11 令牌系统统一改造全部 6 大功能页、48px 标题栏（支持 Snap Layouts 最大化菜单 / 非激活态标题降灰）、232px 导航栏、顶部 8px 快捷操作卡及左上 8px 圆角玻璃内容面板
           - **WCAG 对比度与 7 阶系统强调色引擎**：完整读取 Windows 11 原生 7 阶 `AccentPalette`（不覆写中性灰强调色），基于相对亮度计算文本/语义图标对比度，支持 `High Contrast` 高对比度映射与系统透明度关闭降级
           - **统一材质与控件体系**：原生 DWM `Mica` / `Mica Alt` / `Acrylic` / 纯色切换前先重置 `DWMSBT_NONE`，设置页全面升级为 `SettingsCard` + 右侧开关，内置 Win11 `FluentDialog` 与无边框 `TrayFlyoutWindow`

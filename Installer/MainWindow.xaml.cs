@@ -250,7 +250,7 @@ namespace CleanGuardSetup
             PanelProgress.Visibility = Visibility.Visible;
             PbSetup.Visibility = Visibility.Visible;
             PbSetup.Value = 4;
-            SetSetupInfo("正在向目标目录部署 DAFT CLEAN v2.2.0...", InfoKind.Info);
+            SetSetupInfo("正在向目标目录部署 DAFT CLEAN v2.2.1...", InfoKind.Info);
             TxtProgressTitle.Text = "正在安装 DAFT CLEAN...";
             BtnPrimary.IsEnabled = false;
             BtnSecondary.IsEnabled = false;

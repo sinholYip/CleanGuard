@@ -230,7 +230,7 @@ namespace CleanGuard.Views
                 }
                 if (chosenAction == PopupBlockAction.IfeoBlock && !PrivilegeHelper.IsAdministrator())
                 {
-                    ShowInlineInfo("配置「源头禁启 (IFEO)」需要管理员权限，请先在主窗口右上角提权后再启用。", FluentDialogSeverity.Warning);
+                    ShowInlineInfo("配置「源头禁启 (IFEO)」需要管理员权限，请以管理员身份运行程序后再启用。", FluentDialogSeverity.Warning);
                     return;
                 }
             }

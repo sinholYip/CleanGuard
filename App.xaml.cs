@@ -12,8 +12,8 @@ using CleanGuard.Views;
 
 [assembly: System.Reflection.AssemblyTitle("DAFT CLEAN")]
 [assembly: System.Reflection.AssemblyProduct("DAFT CLEAN")]
-[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.1.0")]
 
 namespace CleanGuard
 {

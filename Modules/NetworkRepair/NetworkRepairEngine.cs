@@ -257,7 +257,7 @@ namespace CleanGuard.Modules.NetworkRepair
         {
             if (item.RequiresAdminForRepair && !PrivilegeHelper.IsAdministrator())
             {
-                message = "修复此项需要管理员权限，请点击右上角「提权运行」后再试。";
+                message = "修复此项需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 
@@ -864,7 +864,7 @@ namespace CleanGuard.Modules.NetworkRepair
 
             if (!PrivilegeHelper.IsAdministrator())
             {
-                message = "清理残留 TUN 虚拟网卡与网卡假 DNS 需要管理员权限，请点击右上角「提权模式」。";
+                message = "清理残留 TUN 虚拟网卡与网卡假 DNS 需要管理员权限，请以管理员身份运行程序后再试。";
                 return false;
             }
 
@@ -1272,7 +1272,7 @@ namespace CleanGuard.Modules.NetworkRepair
 
             message = PrivilegeHelper.IsAdministrator()
                 ? "已刷新 DNS 配置，但外网链路仍未响应，请检查光猫或路由器联网状态"
-                : "已刷新 DNS 缓存；如需自动替换网卡 DNS 服务器，请点击右上角「提权运行」";
+                : "已刷新 DNS 缓存；如需自动替换网卡 DNS 服务器，请以管理员身份运行程序后再试";
             return false;
         }
 
