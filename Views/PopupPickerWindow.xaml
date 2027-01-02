@@ -9,7 +9,12 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         Cursor="Cross"
-        FontFamily="Segoe UI Variable, Segoe UI, Microsoft YaHei UI"
+        FontFamily="{StaticResource Win11FontText}"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Auto"
+        TextOptions.TextHintingMode="Fixed"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
         KeyDown="Window_KeyDown"
         MouseMove="Window_MouseMove"
         MouseLeftButtonDown="Window_MouseLeftButtonDown"
@@ -19,112 +24,139 @@
         <Image x:Name="ImgFrozenScreen" Stretch="Fill" IsHitTestVisible="False"/>
 
         <Canvas x:Name="RootCanvas" ClipToBounds="True" Background="#1C000000">
-            <!-- 顶部 Win11 悬浮提示横幅 -->
-            <Border x:Name="TopGuideBanner"
-                    Canvas.Top="24"
-                    Canvas.Left="40"
-                    Background="#F22C2C2C"
-                    BorderBrush="#454545"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="16,9"
-                    IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBlock Text="截图拦截模式" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
-                    <Border Width="1" Height="12" Background="#454545" Margin="12,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="画面已锁定 · 移动鼠标框选弹窗并左键点击拦截 · Esc / 右键退出"
-                               Foreground="#C5C5C5" FontSize="12" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
+            <!-- 顶部 Win11 悬浮提示横幅（跟随深/浅色主题，阴影与文字分层避免模糊） -->
+            <Grid x:Name="TopGuideBanner"
+                  Canvas.Top="24"
+                  Canvas.Left="40"
+                  IsHitTestVisible="False">
+                <Border Background="{DynamicResource ModalSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.28" Color="#000000"/>
+                    </Border.Effect>
+                </Border>
+                <Border Padding="16,9">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBlock Text="截图拦截模式" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                        <Border Width="1" Height="12" Background="{DynamicResource DividerBrush}" Margin="12,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="画面已锁定 · 移动鼠标框选弹窗并左键点击拦截 · Esc / 右键退出"
+                                   FontFamily="{StaticResource Win11FontSmall}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
 
             <!-- 核心覆盖框：跟随 Windows 系统强调色 -->
             <Border x:Name="HighlightBox"
                     Visibility="Collapsed"
                     BorderBrush="{DynamicResource AccentBrush}"
                     BorderThickness="2"
-                    Background="#B81C1C1C"
-                    CornerRadius="6">
+                    Background="{DynamicResource OverlayBgBrush}"
+                    CornerRadius="8">
                 <Grid>
                     <!-- 状态 0：此窗口不可拦截 -->
-                    <StackPanel x:Name="StateUnsupported"
-                                Visibility="Collapsed"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Center"
-                                IsHitTestVisible="False">
-                        <Border Background="#27272A" BorderBrush="#52525B" BorderThickness="1" CornerRadius="6" Padding="12,5" HorizontalAlignment="Center">
-                            <TextBlock Text="系统保护窗口 · 不可拦截"
-                                       Foreground="#D4D4D8"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"/>
-                        </Border>
-                        <TextBlock x:Name="TxtUnsupportedProc"
-                                   Foreground="#A1A1AA"
-                                   FontSize="11.5"
-                                   Margin="0,8,0,0"
-                                   HorizontalAlignment="Center"/>
-                    </StackPanel>
+                    <Border x:Name="StateUnsupported"
+                            Visibility="Collapsed"
+                            Background="{DynamicResource ModalSurfaceBrush}"
+                            BorderBrush="{DynamicResource FlyoutStrokeBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            IsHitTestVisible="False">
+                        <StackPanel>
+                            <Border Background="{DynamicResource CardSubtleBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" CornerRadius="4" Padding="10,4" HorizontalAlignment="Center">
+                                <TextBlock Text="系统保护窗口 · 不可拦截"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                            <TextBlock x:Name="TxtUnsupportedProc"
+                                       FontFamily="{StaticResource Win11FontSmall}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="12"
+                                       Margin="0,6,0,0"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
 
                     <!-- 状态 1：点击拦截此窗口 -->
-                    <StackPanel x:Name="StateHoverPrompt"
-                                Visibility="Visible"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Center"
-                                IsHitTestVisible="False">
-                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="14,6" HorizontalAlignment="Center">
-                            <TextBlock Text="点击拦截此窗口"
-                                       Foreground="{DynamicResource TextOnAccentBrush}"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"/>
-                        </Border>
-                        <TextBlock x:Name="TxtHoverMeta"
-                                   Foreground="#E4E4E7"
-                                   FontSize="11.5"
-                                   Margin="0,9,0,0"
-                                   HorizontalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="按 Esc 或右键退出"
-                                   Foreground="#8E8E93"
-                                   FontSize="11"
-                                   Margin="0,4,0,0"
-                                   HorizontalAlignment="Center"/>
-                    </StackPanel>
+                    <Border x:Name="StateHoverPrompt"
+                            Visibility="Visible"
+                            Background="{DynamicResource ModalSurfaceBrush}"
+                            BorderBrush="{DynamicResource FlyoutStrokeBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,10"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            IsHitTestVisible="False">
+                        <StackPanel>
+                            <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="14,6" HorizontalAlignment="Center">
+                                <TextBlock Text="点击拦截此窗口"
+                                           Foreground="{DynamicResource TextOnAccentBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                            <TextBlock x:Name="TxtHoverMeta"
+                                       FontFamily="{StaticResource Win11FontSmall}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       FontSize="12"
+                                       Margin="0,8,0,0"
+                                       HorizontalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="按 Esc 或右键退出"
+                                       FontFamily="{StaticResource Win11FontSmall}"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       FontSize="12"
+                                       Margin="0,3,0,0"
+                                       HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
 
-            <!-- 状态 2：左键锁定后就地确认面板 (Win11 Flyout 风格) -->
-            <Border x:Name="InlineConfirmCard"
-                    Visibility="Collapsed"
-                    Width="328"
-                    Background="#F72C2C2C"
-                    BorderBrush="#454545"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="18,16"
-                    Cursor="Arrow">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,10">
-                        <TextBlock Text="确认拦截规则" Foreground="#FFFFFF" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
-                        <Button Width="28" Height="26"
-                                HorizontalAlignment="Right"
-                                Style="{StaticResource GhostLinkButton}"
-                                Padding="0"
-                                Click="BtnCancelConfirm_Click">
-                            <TextBlock Text="&#xE8BB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"/>
-                        </Button>
-                    </DockPanel>
+            <!-- 状态 2：左键锁定后就地确认面板 (Win11 Flyout 风格，自适应深/浅色主题，阴影与文字分层) -->
+            <Grid x:Name="InlineConfirmCard"
+                  Visibility="Collapsed"
+                  Width="336"
+                  Cursor="Arrow">
+                <Border Background="{DynamicResource ModalSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Opacity="0.32" Color="#000000"/>
+                    </Border.Effect>
+                </Border>
+                <Border Padding="18,16">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="确认拦截规则" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+                            <Button Width="28" Height="26"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource GhostLinkButton}"
+                                    Padding="0"
+                                    Click="BtnCancelConfirm_Click">
+                                <TextBlock Text="&#xE8BB;" FontFamily="{StaticResource Win11FontIcons}" FontSize="11"/>
+                            </Button>
+                        </DockPanel>
 
-                    <TextBlock x:Name="TxtConfirmProc" Foreground="#A1A1AA" FontSize="11.5" Margin="0,0,0,12" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TxtConfirmProc" FontFamily="{StaticResource Win11FontSmall}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,12" TextTrimming="CharacterEllipsis"/>
 
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="48"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="名称" Foreground="#D4D4D8" FontSize="12.5" VerticalAlignment="Center"/>
+                        <TextBlock Text="名称" Foreground="{DynamicResource TextBodyBrush}" FontSize="13" VerticalAlignment="Center"/>
                         <TextBox x:Name="TbInlineRuleName"
                                  Grid.Column="1"
-                                 Style="{StaticResource MonoDarkTextBox}"/>
+                                 Style="{StaticResource MonoTextBox}"/>
                     </Grid>
 
                     <Grid Margin="0,0,0,16">
@@ -132,27 +164,26 @@
                             <ColumnDefinition Width="48"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="方式" Foreground="#D4D4D8" FontSize="12.5" VerticalAlignment="Center"/>
+                        <TextBlock Text="方式" Foreground="{DynamicResource TextBodyBrush}" FontSize="13" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <RadioButton x:Name="RbCloseMode" Content="关闭弹窗" IsChecked="True" Style="{StaticResource DarkMonoRadio}" Margin="0,0,18,0"/>
                             <RadioButton x:Name="RbHideMode" Content="仅隐藏" Style="{StaticResource DarkMonoRadio}"/>
                         </StackPanel>
                     </Grid>
 
-                    <DockPanel>
-                        <Button Content="高级规则..."
-                                Style="{StaticResource DarkOutlineButton}"
-                                Height="32"
-                                Click="BtnOpenAdvanced_Click"/>
-                        <Button Content="立即拦截"
-                                Style="{StaticResource InverseMonoButton}"
-                                Width="108"
-                                Height="32"
-                                HorizontalAlignment="Right"
-                                Click="BtnInlineBlock_Click"/>
-                    </DockPanel>
-                </StackPanel>
-            </Border>
+                        <DockPanel>
+                            <Button Content="高级规则..."
+                                    Style="{StaticResource OutlineSecondaryButton}"
+                                    Click="BtnOpenAdvanced_Click"/>
+                            <Button Content="立即拦截"
+                                    Style="{StaticResource PrimaryMonoButton}"
+                                    Width="108"
+                                    HorizontalAlignment="Right"
+                                    Click="BtnInlineBlock_Click"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Canvas>
     </Grid>
 </Window>

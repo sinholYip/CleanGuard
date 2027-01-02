@@ -63,25 +63,35 @@ namespace CleanGuard.Core
         public static readonly string DataDir;
         public static readonly string SnapDir;
         public static readonly string BackupDir;
-        private static readonly string SettingsPath;
+        public static readonly string SettingsPath;
 
         public static UserSettings Current { get; private set; }
 
         static AppConfig()
         {
             string exeDir = AppDomain.CurrentDomain.BaseDirectory ?? Environment.CurrentDirectory;
-            PortableFlagPath = Path.Combine(exeDir, PortableFlagFileName);
-            IsPortableMode = File.Exists(PortableFlagPath);
-
-            if (IsPortableMode)
+            string overrideDir = Environment.GetEnvironmentVariable("DAFT_CLEAN_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(overrideDir))
             {
-                DataDir = Path.Combine(exeDir, "DAFT CLEAN Data");
+                PortableFlagPath = Path.Combine(overrideDir, PortableFlagFileName);
+                IsPortableMode = false;
+                DataDir = overrideDir;
             }
             else
             {
-                DataDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "DAFT CLEAN");
+                PortableFlagPath = Path.Combine(exeDir, PortableFlagFileName);
+                IsPortableMode = File.Exists(PortableFlagPath);
+
+                if (IsPortableMode)
+                {
+                    DataDir = Path.Combine(exeDir, "DAFT CLEAN Data");
+                }
+                else
+                {
+                    DataDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "DAFT CLEAN");
+                }
             }
 
             SnapDir = Path.Combine(DataDir, "PopupSnaps");
@@ -89,6 +99,11 @@ namespace CleanGuard.Core
             SettingsPath = Path.Combine(DataDir, "settings.json");
 
             EnsureDirectories();
+            LoadSettings();
+        }
+
+        public static void ReloadForQa()
+        {
             LoadSettings();
         }
 

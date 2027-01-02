@@ -20,7 +20,7 @@ namespace CleanGuardSetup
     public static class SetupEngine
     {
         public const string AppDisplayName = "DAFT CLEAN";
-        public const string AppVersion = "2.1.0";
+        public const string AppVersion = "2.2.0";
         public const string AppPublisher = "DAFT CLEAN Studio";
         public const string UninstallRegKeyName = "DAFT_CLEAN";
         public const string UninstallRegSubPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallRegKeyName;

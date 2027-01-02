@@ -13,7 +13,7 @@
     <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
     <WarningLevel>4</WarningLevel>
     <Prefer32Bit>false</Prefer32Bit>
-    <ApplicationManifest>setup.manifest</ApplicationManifest>
+    <ApplicationManifest Condition=" '$(ApplicationManifest)' == '' ">setup.manifest</ApplicationManifest>
     <ApplicationIcon>..\Assets\app_icon.ico</ApplicationIcon>
     <LangVersion>5</LangVersion>
   </PropertyGroup>
@@ -47,7 +47,18 @@
     <Compile Include="App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
+    <Compile Include="..\Core\NativeMethods.cs">
+      <Link>Core\NativeMethods.cs</Link>
+    </Compile>
+    <Compile Include="..\Core\ThemeManager.cs">
+      <Link>Core\ThemeManager.cs</Link>
+    </Compile>
     <Compile Include="SetupEngine.cs" />
+    <Page Include="..\Views\ThemeStyles.xaml">
+      <Link>Views\ThemeStyles.xaml</Link>
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>

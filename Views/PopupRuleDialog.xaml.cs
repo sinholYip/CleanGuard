@@ -3,7 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
+using System.Windows.Media;
 using CleanGuard.Core;
 using CleanGuard.Modules.PopupBlocker;
 
@@ -20,6 +20,13 @@ namespace CleanGuard.Views
             SourceInitialized += delegate
             {
                 ThemeManager.ApplyToWindow(this);
+                Rect wa = NativeMethods.GetMonitorWorkingAreaDip(this);
+                if (wa.Height >= 300)
+                {
+                    MaxHeight = Math.Max(400, wa.Height - 24);
+                    MaxWidth = Math.Min(600, Math.Max(420, wa.Width - 24));
+                    if (Height > MaxHeight) Height = MaxHeight;
+                }
             };
 
             if (existingRule != null)
@@ -84,11 +91,37 @@ namespace CleanGuard.Views
                 TxtDialogHeader.Text = "手动新建弹窗拦截规则";
                 ResultRule = new PopupRule();
                 PreviewContainer.Visibility = Visibility.Collapsed;
-                Height = 528;
+                Height = 596;
                 ChkRequirePopupStyle.IsChecked = true;
                 SelectComboByTag(CbRegion, "0");
                 SelectComboByTag(CbAction, "0");
             }
+        }
+
+        private void ShowInlineInfo(string message, FluentDialogSeverity severity)
+        {
+            if (DialogInfoBar == null) return;
+            if (severity == FluentDialogSeverity.Success)
+            {
+                DialogInfoBar.SetResourceReference(Border.BackgroundProperty, "InfoBarSuccessBgBrush");
+                DialogInfoCircle.SetResourceReference(Border.BackgroundProperty, "SuccessBrush");
+                DialogInfoGlyph.Text = "\uE73E";
+            }
+            else
+            {
+                DialogInfoBar.SetResourceReference(Border.BackgroundProperty, "InfoBarWarningBgBrush");
+                DialogInfoCircle.SetResourceReference(Border.BackgroundProperty, "WarningBrush");
+                DialogInfoGlyph.Text = "\uE814";
+            }
+            if (ThemeManager.IsHighContrastActive)
+                DialogInfoGlyph.SetResourceReference(TextBlock.ForegroundProperty, "InverseFocusStrokeBrush");
+            else if (ThemeManager.IsEffectiveDark)
+                DialogInfoGlyph.Foreground = new SolidColorBrush(Color.FromRgb(20, 20, 20));
+            else
+                DialogInfoGlyph.Foreground = Brushes.White;
+
+            TxtDialogInfoMessage.Text = message ?? "";
+            DialogInfoBar.Visibility = Visibility.Visible;
         }
 
         private static void SelectComboByTag(ComboBox cb, string tagValue)
@@ -136,12 +169,11 @@ namespace CleanGuard.Views
                 PopupRule draft = BuildDraftRuleFromInputs();
                 string json = PopupBlockerEngine.SerializeSingleRuleJson(draft);
                 Clipboard.SetText(json);
-                MessageBox.Show("已将脱敏后的规则 JSON 复制到剪贴板，可直接分享或合并到 community_rules.json！",
-                    "复制成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowInlineInfo("已将脱敏后的规则 JSON 复制到剪贴板，可直接分享或提交至社区规则库。", FluentDialogSeverity.Success);
             }
             catch (Exception ex)
             {
-                MessageBox.Show("复制失败：" + ex.Message, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowInlineInfo("复制失败：" + ex.Message, FluentDialogSeverity.Warning);
             }
         }
 
@@ -156,7 +188,8 @@ namespace CleanGuard.Views
 
             if (string.IsNullOrEmpty(ruleName))
             {
-                MessageBox.Show("规则名称不能为空。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowInlineInfo("规则名称不能为空，请输入便于识别的名称。", FluentDialogSeverity.Warning);
+                TbRuleName.Focus();
                 return;
             }
 
@@ -165,8 +198,8 @@ namespace CleanGuard.Views
                 string.IsNullOrEmpty(cls) &&
                 string.IsNullOrEmpty(titleKw))
             {
-                MessageBox.Show("请至少填写「目标进程」、「路径包含」、「窗口类名」或「标题包含」中的一项，防止误拦截正常窗口。",
-                    "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowInlineInfo("请至少填写「目标进程」、「路径包含」、「窗口类名」或「标题包含」中的一项，防止误拦截正常窗口。", FluentDialogSeverity.Warning);
+                TbProcessName.Focus();
                 return;
             }
 
@@ -190,15 +223,14 @@ namespace CleanGuard.Views
             {
                 if (PopupBlockerEngine.IsKillOrIfeoForbidden(proc))
                 {
-                    MessageBox.Show(
-                        string.Format("安全保护：禁止对系统核心或常用主程序 [{0}] 使用「强杀进程 / 源头禁启」模式。\n建议改用「关闭窗口」或「仅隐藏」模式，防止误杀正常软件。", proc),
-                        "安全拦截提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowInlineInfo(
+                        string.Format("安全保护：禁止对系统核心或常用主程序 [{0}] 使用「强杀进程 / 源头禁启」模式，请改用「关闭窗口」或「仅隐藏」。", proc),
+                        FluentDialogSeverity.Warning);
                     return;
                 }
                 if (chosenAction == PopupBlockAction.IfeoBlock && !PrivilegeHelper.IsAdministrator())
                 {
-                    MessageBox.Show("配置「源头禁启 (IFEO)」需要管理员权限，请先点击主窗口右上角「提权模式」后再启用。",
-                        "需要管理员权限", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowInlineInfo("配置「源头禁启 (IFEO)」需要管理员权限，请先在主窗口右上角提权后再启用。", FluentDialogSeverity.Warning);
                     return;
                 }
             }

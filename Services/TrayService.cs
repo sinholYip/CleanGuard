@@ -1,15 +1,17 @@
 using System;
-using System.Drawing;
 using System.Windows.Forms;
 using CleanGuard.Core;
+using CleanGuard.Views;
 
 namespace CleanGuard.Services
 {
     public class TrayService : IDisposable
     {
         private NotifyIcon _notifyIcon;
-        private ToolStripMenuItem _miAutoBlock;
-        private ToolStripMenuItem _miAutoStart;
+        private TrayFlyoutWindow _activeFlyout;
+        private Action _pendingBalloonClickAction;
+
+        public static bool SuppressNotifications { get; set; }
 
         public event Action<int> OnNavigateTab;
         public event Action OnOpenMain;
@@ -19,84 +21,26 @@ namespace CleanGuard.Services
         public event Action OnQuickClearProxy;
         public event Action OnExitApp;
 
-        private Action _pendingBalloonClickAction;
-
         public void Initialize()
         {
-            ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Font = new Font("Microsoft YaHei UI", 9F);
-
-            ToolStripMenuItem miOpen = new ToolStripMenuItem("打开 DAFT CLEAN (Ctrl+Alt+M)");
-            miOpen.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-            miOpen.Click += delegate { if (OnOpenMain != null) OnOpenMain(); };
-
-            ToolStripMenuItem miPicker = new ToolStripMenuItem("截图拦截弹窗 (Ctrl+Alt+B)");
-            miPicker.Click += delegate { if (OnStartPicker != null) OnStartPicker(); };
-
-            _miAutoBlock = new ToolStripMenuItem("后台自动拦截弹窗");
-            _miAutoBlock.CheckOnClick = true;
-            _miAutoBlock.Checked = AppConfig.Current.AutoBlockPopups;
-            _miAutoBlock.Click += delegate
-            {
-                if (OnAutoBlockChanged != null) OnAutoBlockChanged(_miAutoBlock.Checked);
-            };
-
-            ToolStripMenuItem miClean = new ToolStripMenuItem("垃圾清理");
-            miClean.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(0); };
-
-            ToolStripMenuItem miStartup = new ToolStripMenuItem("启动项管理");
-            miStartup.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(1); };
-
-            ToolStripMenuItem miPopup = new ToolStripMenuItem("弹窗拦截管理");
-            miPopup.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(2); };
-
-            ToolStripMenuItem miNet = new ToolStripMenuItem("断网修复");
-            miNet.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(3); };
-
-            ToolStripMenuItem miUninstall = new ToolStripMenuItem("软件卸载");
-            miUninstall.Click += delegate { if (OnNavigateTab != null) OnNavigateTab(4); };
-
-            ToolStripMenuItem miClearProxy = new ToolStripMenuItem("一键清除残留代理 (恢复直连)");
-            miClearProxy.Click += delegate { if (OnQuickClearProxy != null) OnQuickClearProxy(); };
-
-            _miAutoStart = new ToolStripMenuItem("开机自动启动");
-            _miAutoStart.CheckOnClick = true;
-            _miAutoStart.Checked = AutoStartSelfManager.IsAutoStartEnabled();
-            _miAutoStart.Click += delegate
-            {
-                if (OnAutoStartChanged != null) OnAutoStartChanged(_miAutoStart.Checked);
-                _miAutoStart.Checked = AutoStartSelfManager.IsAutoStartEnabled();
-            };
-
-            ToolStripMenuItem miExit = new ToolStripMenuItem("退出程序");
-            miExit.Click += delegate { if (OnExitApp != null) OnExitApp(); };
-
-            menu.Items.Add(miOpen);
-            menu.Items.Add(miPicker);
-            menu.Items.Add(_miAutoBlock);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(miClean);
-            menu.Items.Add(miStartup);
-            menu.Items.Add(miPopup);
-            menu.Items.Add(miNet);
-            menu.Items.Add(miUninstall);
-            menu.Items.Add(miClearProxy);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(_miAutoStart);
-            menu.Items.Add(miExit);
-
-            menu.Opening += delegate
-            {
-                _miAutoBlock.Checked = AppConfig.Current.AutoBlockPopups;
-                _miAutoStart.Checked = AutoStartSelfManager.IsAutoStartEnabled();
-            };
-
             _notifyIcon = new NotifyIcon();
             _notifyIcon.Icon = IconHelper.GetBrandIcon();
             _notifyIcon.Text = "DAFT CLEAN - 弹窗拦截与系统维护守护中";
-            _notifyIcon.ContextMenuStrip = menu;
             _notifyIcon.Visible = true;
             _notifyIcon.DoubleClick += delegate { if (OnOpenMain != null) OnOpenMain(); };
+            _notifyIcon.MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    NativeMethods.POINT pt;
+                    if (!NativeMethods.GetCursorPos(out pt))
+                    {
+                        System.Drawing.Point fpt = Control.MousePosition;
+                        pt = new NativeMethods.POINT { X = fpt.X, Y = fpt.Y };
+                    }
+                    ShowWpfTrayFlyout(pt.X, pt.Y);
+                }
+            };
             _notifyIcon.BalloonTipClicked += delegate
             {
                 Action act = _pendingBalloonClickAction;
@@ -108,10 +52,59 @@ namespace CleanGuard.Services
             };
         }
 
+        private void ShowWpfTrayFlyout(int pxX, int pxY)
+        {
+            System.Windows.Application app = System.Windows.Application.Current;
+            if (app == null) return;
+
+            app.Dispatcher.BeginInvoke(new Action(delegate()
+            {
+                try
+                {
+                    CloseActiveFlyout();
+
+                    TrayFlyoutWindow flyout = new TrayFlyoutWindow();
+                    flyout.SyncStates(AppConfig.Current.AutoBlockPopups, AutoStartSelfManager.IsAutoStartEnabled());
+                    flyout.OpenMainAction = OnOpenMain;
+                    flyout.StartPickerAction = OnStartPicker;
+                    flyout.NavigateTabAction = OnNavigateTab;
+                    flyout.AutoBlockChangedAction = OnAutoBlockChanged;
+                    flyout.AutoStartChangedAction = OnAutoStartChanged;
+                    flyout.QuickClearProxyAction = OnQuickClearProxy;
+                    flyout.ExitAppAction = OnExitApp;
+                    flyout.Closed += delegate
+                    {
+                        if (_activeFlyout == flyout) _activeFlyout = null;
+                    };
+                    flyout.SetAnchorPhysicalPoint(pxX, pxY);
+
+                    _activeFlyout = flyout;
+                    flyout.Show();
+                    flyout.Activate();
+                }
+                catch { }
+            }));
+        }
+
+        private void CloseActiveFlyout()
+        {
+            if (_activeFlyout != null)
+            {
+                try { _activeFlyout.Close(); } catch { }
+                _activeFlyout = null;
+            }
+        }
+
         public void SyncCheckStates()
         {
-            if (_miAutoBlock != null) _miAutoBlock.Checked = AppConfig.Current.AutoBlockPopups;
-            if (_miAutoStart != null) _miAutoStart.Checked = AutoStartSelfManager.IsAutoStartEnabled();
+            if (_activeFlyout != null)
+            {
+                try
+                {
+                    _activeFlyout.SyncStates(AppConfig.Current.AutoBlockPopups, AutoStartSelfManager.IsAutoStartEnabled());
+                }
+                catch { }
+            }
         }
 
         public void ShowNotification(string title, string text, ToolTipIcon icon)
@@ -121,7 +114,7 @@ namespace CleanGuard.Services
 
         public void ShowNotification(string title, string text, ToolTipIcon icon, Action onClick)
         {
-            if (_notifyIcon == null) return;
+            if (_notifyIcon == null || SuppressNotifications) return;
             try
             {
                 _pendingBalloonClickAction = onClick;
@@ -132,6 +125,7 @@ namespace CleanGuard.Services
 
         public void Dispose()
         {
+            CloseActiveFlyout();
             if (_notifyIcon != null)
             {
                 _notifyIcon.Visible = false;

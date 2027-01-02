@@ -47,6 +47,7 @@ namespace CleanGuard.Views
         private CancellationTokenSource _appSizeCts;
         private System.Threading.Timer _trayTrimTimer;
         private System.Windows.Threading.DispatcherTimer _uninstallElapsedTimer;
+        private System.Windows.Threading.DispatcherTimer _themeDebounceTimer;
         private Stopwatch _uninstallStopwatch;
         private bool _isJunkBusy;
         private bool _isRadarBusy;
@@ -54,6 +55,19 @@ namespace CleanGuard.Views
         private bool _uninstallDesktopLoadedOnce;
         private bool _uninstallStoreLoadedOnce;
         private bool _isUninstallBusy;
+        private bool? _pendingUninstallStoreMode;
+        private int _activeTabIndex = -1;
+        private FluentDialogSeverity _junkInfoSeverity = FluentDialogSeverity.Informational;
+        private FluentDialogSeverity _startupInfoSeverity = FluentDialogSeverity.Informational;
+        private FluentDialogSeverity _popupInfoSeverity = FluentDialogSeverity.Informational;
+        private FluentDialogSeverity _netInfoSeverity = FluentDialogSeverity.Informational;
+        private FluentDialogSeverity _uninstallInfoSeverity = FluentDialogSeverity.Informational;
+
+        private HwndSource _hwndSource;
+        private bool _isMaxNcHover;
+        private bool _isMaxNcPressed;
+        private bool _isForceClosing;
+        private readonly bool _isQaMode;
 
         private CancellationTokenSource _netCts;
         private bool _isNetBusy;
@@ -74,13 +88,20 @@ namespace CleanGuard.Views
         private bool _suppressUiEvents;
         private bool _isUiReady;
 
-        public MainWindow(App app, int initialTab)
+        public MainWindow(App app, int initialTab) : this(app, initialTab, false)
+        {
+        }
+
+        public MainWindow(App app, int initialTab, bool isQaMode)
         {
             _app = app;
+            _isQaMode = isQaMode;
             InitializeComponent();
             _isUiReady = true;
 
             SourceInitialized += MainWindow_SourceInitialized;
+            Activated += MainWindow_ActivatedChanged;
+            Deactivated += MainWindow_ActivatedChanged;
             Icon = IconHelper.GetBrandImageSource();
 
             LbJunkGroups.ItemsSource = _junkGroups;
@@ -126,20 +147,12 @@ namespace CleanGuard.Views
                 TxtAutoStartModeDetail.Text = "当前状态：" + AutoStartSelfManager.GetAutoStartModeDescription();
 
                 ChkPopupAutoEnable.IsChecked = AppConfig.Current.AutoBlockPopups;
-                if (DotGuardStatus != null)
+                if (TxtSidebarGuardCaption != null)
                 {
                     if (AppConfig.Current.AutoBlockPopups)
-                    {
-                        DotGuardStatus.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "SuccessBrush");
-                        DotGuardStatus.Stroke = null;
-                        DotGuardStatus.StrokeThickness = 0;
-                    }
+                        TxtSidebarGuardCaption.Text = "正在静默守护 · 按键截图即可拉黑弹窗";
                     else
-                    {
-                        DotGuardStatus.Fill = Brushes.Transparent;
-                        DotGuardStatus.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextMutedBrush");
-                        DotGuardStatus.StrokeThickness = 1.5;
-                    }
+                        TxtSidebarGuardCaption.Text = "弹窗守护已暂停 · 仍可手动截图拉黑";
                 }
                 ChkEnableWindowRecord.IsChecked = AppConfig.Current.RecordTransientWindows;
                 ChkMinimizeOnClose.IsChecked = AppConfig.Current.MinimizeToTrayOnClose;
@@ -172,32 +185,15 @@ namespace CleanGuard.Views
                 }
 
                 string themeMode = string.IsNullOrWhiteSpace(AppConfig.Current.ThemeMode) ? "System" : AppConfig.Current.ThemeMode;
-                if (CbThemeMode != null)
-                {
-                    foreach (object obj in CbThemeMode.Items)
-                    {
-                        ComboBoxItem cbi = obj as ComboBoxItem;
-                        if (cbi != null && string.Equals(Convert.ToString(cbi.Tag), themeMode, StringComparison.OrdinalIgnoreCase))
-                        {
-                            CbThemeMode.SelectedItem = cbi;
-                            break;
-                        }
-                    }
-                }
+                if (RbThemeSystem != null) RbThemeSystem.IsChecked = string.Equals(themeMode, "System", StringComparison.OrdinalIgnoreCase);
+                if (RbThemeDark != null) RbThemeDark.IsChecked = string.Equals(themeMode, "Dark", StringComparison.OrdinalIgnoreCase);
+                if (RbThemeLight != null) RbThemeLight.IsChecked = string.Equals(themeMode, "Light", StringComparison.OrdinalIgnoreCase);
 
                 string material = string.IsNullOrWhiteSpace(AppConfig.Current.BackdropMaterial) ? "Mica" : AppConfig.Current.BackdropMaterial;
-                if (CbBackdropMaterial != null)
-                {
-                    foreach (object obj in CbBackdropMaterial.Items)
-                    {
-                        ComboBoxItem cbi = obj as ComboBoxItem;
-                        if (cbi != null && string.Equals(Convert.ToString(cbi.Tag), material, StringComparison.OrdinalIgnoreCase))
-                        {
-                            CbBackdropMaterial.SelectedItem = cbi;
-                            break;
-                        }
-                    }
-                }
+                if (RbMaterialMica != null) RbMaterialMica.IsChecked = string.Equals(material, "Mica", StringComparison.OrdinalIgnoreCase);
+                if (RbMaterialMicaAlt != null) RbMaterialMicaAlt.IsChecked = string.Equals(material, "MicaAlt", StringComparison.OrdinalIgnoreCase);
+                if (RbMaterialAcrylic != null) RbMaterialAcrylic.IsChecked = string.Equals(material, "Acrylic", StringComparison.OrdinalIgnoreCase);
+                if (RbMaterialNone != null) RbMaterialNone.IsChecked = string.Equals(material, "None", StringComparison.OrdinalIgnoreCase);
 
                 if (TxtBackdropSupportHint != null)
                 {
@@ -206,6 +202,7 @@ namespace CleanGuard.Views
                         : "当前系统版本不支持 Win11 DWM 云母材质，已自动使用 Fluent 纯色基底（深浅色仍可自由切换）";
                 }
 
+                RefreshDynamicInfoBarVisuals();
                 if (_app.Tray != null) _app.Tray.SyncCheckStates();
             }
             finally
@@ -224,8 +221,16 @@ namespace CleanGuard.Views
         {
             if (!_isUiReady || PageJunk == null) return;
             RadioButton[] navs = new RadioButton[] { NavJunk, NavStartup, NavPopup, NavNetwork, NavUninstall, NavSettings };
-            if (tabIndex >= 0 && tabIndex < navs.Length)
+            if (tabIndex >= 0 && tabIndex < navs.Length && navs[tabIndex].IsChecked != true)
                 navs[tabIndex].IsChecked = true;
+
+            if (_activeTabIndex == tabIndex)
+            {
+                if (ModalDrawerOverlay != null) ModalDrawerOverlay.Visibility = Visibility.Collapsed;
+                if (SnapshotLightboxOverlay != null) SnapshotLightboxOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+            _activeTabIndex = tabIndex;
 
             PageJunk.Visibility = tabIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
             PageStartup.Visibility = tabIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -280,7 +285,7 @@ namespace CleanGuard.Views
 
         private void MainWindow_Closing(object sender, CancelEventArgs e)
         {
-            if (AppConfig.Current.MinimizeToTrayOnClose)
+            if (!_isQaMode && !_isForceClosing && AppConfig.Current.MinimizeToTrayOnClose)
             {
                 e.Cancel = true;
                 Hide();
@@ -288,8 +293,83 @@ namespace CleanGuard.Views
             }
             else
             {
+                CleanupResources();
+                if (!_isQaMode)
+                    _app.ExitApplicationCompletely();
+            }
+        }
+
+        private void BtnExitApp_Click(object sender, RoutedEventArgs e)
+        {
+            if (FluentDialog.Confirm(this, "退出 DAFT CLEAN", "确定彻底退出 DAFT CLEAN 吗？\n退出后弹窗自动拦截与开机项防回弹守护将暂停运行。", "退出程序", "取消", false))
+            {
+                _isForceClosing = true;
+                CleanupResources();
                 _app.ExitApplicationCompletely();
             }
+        }
+
+        public void CleanupResources()
+        {
+            try
+            {
+                if (_hwndSource != null)
+                {
+                    _hwndSource.RemoveHook(WndProc);
+                    _hwndSource = null;
+                }
+            }
+            catch { }
+
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero) NativeMethods.ForgetBackdropHwnd(hwnd);
+            }
+            catch { }
+
+            try
+            {
+                if (_trayTrimTimer != null)
+                {
+                    _trayTrimTimer.Dispose();
+                    _trayTrimTimer = null;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_uninstallElapsedTimer != null)
+                {
+                    _uninstallElapsedTimer.Stop();
+                    _uninstallElapsedTimer = null;
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_themeDebounceTimer != null)
+                {
+                    _themeDebounceTimer.Stop();
+                    _themeDebounceTimer = null;
+                }
+            }
+            catch { }
+
+            CancelAndDisposeCts(ref _junkCts);
+            CancelAndDisposeCts(ref _radarCts);
+            CancelAndDisposeCts(ref _appSizeCts);
+            CancelAndDisposeCts(ref _netCts);
+        }
+
+        private static void CancelAndDisposeCts(ref CancellationTokenSource cts)
+        {
+            if (cts == null) return;
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+            cts = null;
         }
 
         private void ScheduleTrayMemoryTrim()
@@ -332,28 +412,238 @@ namespace CleanGuard.Views
         private void MainWindow_SourceInitialized(object sender, EventArgs e)
         {
             ThemeManager.ApplyToWindow(this);
+            ClampSizeToMonitorWorkingArea();
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                _hwndSource = HwndSource.FromHwnd(hwnd);
+                if (_hwndSource != null)
+                    _hwndSource.AddHook(WndProc);
+            }
+
+            MainWindow_ActivatedChanged(this, EventArgs.Empty);
         }
 
-        private void CbThemeMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ClampSizeToMonitorWorkingArea()
         {
-            if (_suppressUiEvents || !_isUiReady || CbThemeMode == null) return;
-            ComboBoxItem item = CbThemeMode.SelectedItem as ComboBoxItem;
-            if (item == null) return;
-            string mode = Convert.ToString(item.Tag ?? "System");
+            try
+            {
+                Rect wa = NativeMethods.GetMonitorWorkingAreaDip(this);
+                if (wa.Width < 320 || wa.Height < 240) return;
+
+                double maxW = Math.Max(680, wa.Width - 16);
+                double maxH = Math.Max(520, wa.Height - 16);
+                MinWidth = Math.Min(820, maxW);
+                MinHeight = Math.Min(560, maxH);
+                MaxWidth = maxW;
+                MaxHeight = maxH;
+                if (Width > maxW) Width = maxW;
+                if (Height > maxH) Height = maxH;
+
+                if (!_isQaMode && WindowStartupLocation == WindowStartupLocation.Manual)
+                {
+                    if (Left < wa.Left) Left = wa.Left + Math.Max(0, (wa.Width - ActualWidth) / 2);
+                    if (Top < wa.Top) Top = wa.Top + Math.Max(0, (wa.Height - ActualHeight) / 2);
+                }
+            }
+            catch { }
+        }
+
+        private void MainWindow_ActivatedChanged(object sender, EventArgs e)
+        {
+            if (TxtTitleBarAppName != null)
+                TxtTitleBarAppName.SetResourceReference(TextBlock.ForegroundProperty, IsActive ? "TextPrimaryBrush" : "TextMutedBrush");
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == NativeMethods.WM_NCHITTEST && WindowState != WindowState.Minimized)
+            {
+                if (BtnWinMaxRestore != null && BtnWinMaxRestore.IsVisible && IsScreenPointOverMaxButton(lParam))
+                {
+                    handled = true;
+                    return new IntPtr(NativeMethods.HTMAXBUTTON);
+                }
+            }
+            else if (msg == NativeMethods.WM_NCMOUSEMOVE)
+            {
+                bool overMax = wParam.ToInt32() == NativeMethods.HTMAXBUTTON;
+                if (overMax != _isMaxNcHover)
+                {
+                    _isMaxNcHover = overMax;
+                    UpdateMaxButtonNcVisual();
+                }
+            }
+            else if (msg == NativeMethods.WM_NCMOUSELEAVE)
+            {
+                if (_isMaxNcHover || _isMaxNcPressed)
+                {
+                    _isMaxNcHover = false;
+                    _isMaxNcPressed = false;
+                    UpdateMaxButtonNcVisual();
+                }
+            }
+            else if (msg == NativeMethods.WM_NCLBUTTONDOWN && wParam.ToInt32() == NativeMethods.HTMAXBUTTON)
+            {
+                _isMaxNcHover = true;
+                _isMaxNcPressed = true;
+                UpdateMaxButtonNcVisual();
+                handled = true;
+            }
+            else if (msg == NativeMethods.WM_NCLBUTTONUP && _isMaxNcPressed)
+            {
+                bool inside = wParam.ToInt32() == NativeMethods.HTMAXBUTTON;
+                _isMaxNcPressed = false;
+                _isMaxNcHover = inside;
+                UpdateMaxButtonNcVisual();
+                if (inside)
+                    BtnWinMaxRestore_Click(this, null);
+                handled = true;
+            }
+            else if (msg == NativeMethods.WM_NCLBUTTONDBLCLK && wParam.ToInt32() == NativeMethods.HTMAXBUTTON)
+            {
+                handled = true;
+            }
+            else if (msg == NativeMethods.WM_SETTINGCHANGE ||
+                     msg == NativeMethods.WM_DWMCOLORIZATIONCOLORCHANGED ||
+                     msg == NativeMethods.WM_THEMECHANGED ||
+                     msg == NativeMethods.WM_SYSCOLORCHANGE)
+            {
+                ScheduleLiveThemeRefresh();
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private bool IsScreenPointOverMaxButton(IntPtr lParam)
+        {
+            try
+            {
+                long raw = lParam.ToInt64();
+                int x = unchecked((short)(raw & 0xFFFF));
+                int y = unchecked((short)((raw >> 16) & 0xFFFF));
+                Point local = BtnWinMaxRestore.PointFromScreen(new Point(x, y));
+                return local.X >= 0 && local.X <= BtnWinMaxRestore.ActualWidth &&
+                       local.Y >= 0 && local.Y <= BtnWinMaxRestore.ActualHeight;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void UpdateMaxButtonNcVisual()
+        {
+            if (BtnWinMaxRestore == null) return;
+            if (_isMaxNcPressed) BtnWinMaxRestore.Tag = "NcPressed";
+            else if (_isMaxNcHover) BtnWinMaxRestore.Tag = "NcHover";
+            else BtnWinMaxRestore.Tag = null;
+        }
+
+        private void ScheduleLiveThemeRefresh()
+        {
+            if (_themeDebounceTimer == null)
+            {
+                _themeDebounceTimer = new System.Windows.Threading.DispatcherTimer();
+                _themeDebounceTimer.Interval = TimeSpan.FromMilliseconds(120);
+                _themeDebounceTimer.Tick += delegate
+                {
+                    _themeDebounceTimer.Stop();
+                    ThemeManager.ApplyCurrentSettings();
+                    RefreshDynamicInfoBarVisuals();
+                };
+            }
+            _themeDebounceTimer.Stop();
+            _themeDebounceTimer.Start();
+        }
+
+        private void ThemeSegmented_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUiEvents || !_isUiReady) return;
+            RadioButton rb = sender as RadioButton;
+            if (rb == null || rb.IsChecked != true || rb.Tag == null) return;
+            string mode = Convert.ToString(rb.Tag);
+            if (string.Equals(AppConfig.Current.ThemeMode, mode, StringComparison.OrdinalIgnoreCase)) return;
+
             AppConfig.Current.ThemeMode = mode;
             AppConfig.SaveSettings();
             ThemeManager.ApplyCurrentSettings();
+            RefreshDynamicInfoBarVisuals();
         }
 
-        private void CbBackdropMaterial_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void MaterialSegmented_Checked(object sender, RoutedEventArgs e)
         {
-            if (_suppressUiEvents || !_isUiReady || CbBackdropMaterial == null) return;
-            ComboBoxItem item = CbBackdropMaterial.SelectedItem as ComboBoxItem;
-            if (item == null) return;
-            string material = Convert.ToString(item.Tag ?? "Mica");
+            if (_suppressUiEvents || !_isUiReady) return;
+            RadioButton rb = sender as RadioButton;
+            if (rb == null || rb.IsChecked != true || rb.Tag == null) return;
+            string material = Convert.ToString(rb.Tag);
+            if (string.Equals(AppConfig.Current.BackdropMaterial, material, StringComparison.OrdinalIgnoreCase)) return;
+
             AppConfig.Current.BackdropMaterial = material;
             AppConfig.SaveSettings();
             ThemeManager.ApplyCurrentSettings();
+            RefreshDynamicInfoBarVisuals();
+        }
+
+        public void SetInfoBarSeverity(Border bar, Border iconCircle, TextBlock glyph, FluentDialogSeverity severity)
+        {
+            if (bar == null) return;
+            string bgKey = "InfoBarInfoBgBrush";
+            string circleKey = "AccentBrush";
+            string glyphText = "\uE946";
+
+            if (severity == FluentDialogSeverity.Success)
+            {
+                bgKey = "InfoBarSuccessBgBrush";
+                circleKey = "SuccessBrush";
+                glyphText = "\uE73E";
+            }
+            else if (severity == FluentDialogSeverity.Warning)
+            {
+                bgKey = "InfoBarWarningBgBrush";
+                circleKey = "WarningBrush";
+                glyphText = "\uE814";
+            }
+            else if (severity == FluentDialogSeverity.Error)
+            {
+                bgKey = "InfoBarErrorBgBrush";
+                circleKey = "DangerBrush";
+                glyphText = "\uE711";
+            }
+
+            bar.SetResourceReference(Border.BackgroundProperty, bgKey);
+            if (iconCircle != null)
+                iconCircle.SetResourceReference(Border.BackgroundProperty, circleKey);
+            if (glyph != null)
+            {
+                glyph.Text = glyphText;
+                if (ThemeManager.IsHighContrastActive)
+                {
+                    glyph.SetResourceReference(TextBlock.ForegroundProperty, "InverseFocusStrokeBrush");
+                }
+                else if (severity == FluentDialogSeverity.Informational)
+                {
+                    glyph.SetResourceReference(TextBlock.ForegroundProperty, "TextOnAccentBrush");
+                }
+                else if (ThemeManager.IsEffectiveDark)
+                {
+                    glyph.Foreground = new SolidColorBrush(Color.FromRgb(20, 20, 20));
+                }
+                else
+                {
+                    glyph.Foreground = Brushes.White;
+                }
+            }
+        }
+
+        private void RefreshDynamicInfoBarVisuals()
+        {
+            if (JunkInfoBar != null) SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
+            if (StartupInfoBar != null) SetInfoBarSeverity(StartupInfoBar, StartupInfoIconCircle, StartupInfoGlyph, _startupInfoSeverity);
+            if (PopupInfoBar != null) SetInfoBarSeverity(PopupInfoBar, PopupInfoIconCircle, PopupInfoGlyph, _popupInfoSeverity);
+            if (NetInfoBar != null) SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
+            if (UninstallInfoBar != null) SetInfoBarSeverity(UninstallInfoBar, UninstallInfoIconCircle, UninstallInfoGlyph, _uninstallInfoSeverity);
         }
 
         private void MainWindow_StateChanged(object sender, EventArgs e)
@@ -375,6 +665,20 @@ namespace CleanGuard.Views
 
         private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if ((e.Key == Key.Up || e.Key == Key.Down) && SidebarNavStack != null && SidebarNavStack.IsKeyboardFocusWithin)
+            {
+                RadioButton[] navs = new RadioButton[] { NavJunk, NavStartup, NavPopup, NavNetwork, NavUninstall, NavSettings };
+                int cur = Array.FindIndex(navs, delegate(RadioButton r) { return r != null && r.IsChecked == true; });
+                if (cur < 0) cur = 0;
+                int next = e.Key == Key.Up
+                    ? (cur + navs.Length - 1) % navs.Length
+                    : (cur + 1) % navs.Length;
+                SwitchToTab(next);
+                if (navs[next] != null) navs[next].Focus();
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key == Key.Escape)
             {
                 if (SnapshotLightboxOverlay.Visibility == Visibility.Visible)
@@ -496,11 +800,13 @@ namespace CleanGuard.Views
 
             if (cats.Count == 0)
             {
-                MessageBox.Show("请至少勾选一个需要扫描的垃圾分类。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "提示", "请至少勾选一个需要扫描的垃圾分类。");
                 return;
             }
 
             _isJunkBusy = true;
+            _junkInfoSeverity = FluentDialogSeverity.Informational;
+            SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
             _junkCts = new CancellationTokenSource();
             CancellationToken token = _junkCts.Token;
 
@@ -553,6 +859,8 @@ namespace CleanGuard.Views
                     if (scanErr != null || scanned == null)
                     {
                         EmptyJunkHint.Visibility = Visibility.Visible;
+                        _junkInfoSeverity = string.IsNullOrEmpty(scanErr) ? FluentDialogSeverity.Warning : FluentDialogSeverity.Error;
+                        SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
                         TxtJunkHeadline.Text = "扫描中断或遇到异常";
                         TxtJunkSubtitle.Text = string.IsNullOrEmpty(scanErr) ? "已取消扫描" : ("扫描异常：" + scanErr);
                         BtnJunkClean.IsEnabled = false;
@@ -568,12 +876,16 @@ namespace CleanGuard.Views
                     if (_junkGroups.Count == 0)
                     {
                         EmptyJunkHint.Visibility = Visibility.Visible;
+                        _junkInfoSeverity = FluentDialogSeverity.Success;
+                        SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
                         TxtJunkHeadline.Text = "电脑很干净，暂未发现可清理垃圾";
                         TxtJunkSubtitle.Text = string.Format("极速扫描完成（耗时 {0:F1}s），保持电脑轻盈畅快状态", elapsedSec);
                         BtnJunkClean.IsEnabled = false;
                     }
                     else
                     {
+                        _junkInfoSeverity = FluentDialogSeverity.Informational;
+                        SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
                         LbJunkGroups.SelectedIndex = 0;
                         UpdateJunkSelectionBanner();
                         TxtJunkSubtitle.Text = TxtJunkSubtitle.Text + string.Format("  ·  极速扫描耗时 {0:F1}s", elapsedSec);
@@ -593,14 +905,16 @@ namespace CleanGuard.Views
             if (cautionSelected.Count > 0)
             {
                 string names = string.Join("、", cautionSelected.Select(x => x.Name).ToArray());
-                MessageBoxResult mbr = MessageBox.Show(
-                    string.Format("您勾选了包含谨慎清理标记的项目：\n[{0}]\n\n是否确认一并清理？（选择「否」将仅清理无风险建议项）", names),
-                    "风险提示",
-                    MessageBoxButton.YesNoCancel,
-                    MessageBoxImage.Question);
+                FluentDialogResult res = FluentDialog.ConfirmThreeWay(
+                    this,
+                    "谨慎清理确认",
+                    string.Format("您勾选了包含谨慎清理标记的项目：\n[{0}]\n\n是否确认一并清理？也可选择「仅清安全项」跳过谨慎项目。", names),
+                    "一并清理",
+                    "仅清安全项",
+                    "取消");
 
-                if (mbr == MessageBoxResult.Cancel) return;
-                if (mbr == MessageBoxResult.No)
+                if (res == FluentDialogResult.Cancel) return;
+                if (res == FluentDialogResult.Secondary)
                 {
                     foreach (JunkRuleGroup cg in cautionSelected) cg.IsChecked = false;
                     selected = _junkGroups.Where(g => g.IsChecked).ToList();
@@ -646,6 +960,8 @@ namespace CleanGuard.Views
                     if (_junkGroups.Count == 0)
                         EmptyJunkHint.Visibility = Visibility.Visible;
 
+                    _junkInfoSeverity = FluentDialogSeverity.Success;
+                    SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
                     TxtJunkHeadline.Text = string.Format("清理完成！共释放 {0} 磁盘空间，清理 {1} 项",
                         AppConfig.FormatSize(report.FreedBytes), report.CleanedItems);
                     if (report.DeferredRebootItems > 0 && report.SkippedLockedItems > 0)
@@ -726,6 +1042,17 @@ namespace CleanGuard.Views
                 AppConfig.SaveSettings();
             }
             _junkGroups.Remove(group);
+            if (_junkGroups.Count == 0)
+            {
+                EmptyJunkHint.Visibility = Visibility.Visible;
+                LbJunkDetailFiles.ItemsSource = null;
+                EmptyJunkDetailHint.Visibility = Visibility.Visible;
+                TxtJunkDetailTitle.Text = "项目文件明细";
+                _junkInfoSeverity = FluentDialogSeverity.Informational;
+                SetInfoBarSeverity(JunkInfoBar, JunkInfoIconCircle, JunkInfoGlyph, _junkInfoSeverity);
+                TxtJunkHeadline.Text = "已忽略当前命中项";
+                TxtJunkSubtitle.Text = "可在右上角「忽略区」随时恢复，或点击「重新扫描」再次检测";
+            }
             RefreshJunkIgnoreCount();
             UpdateJunkSelectionBanner();
         }
@@ -795,6 +1122,8 @@ namespace CleanGuard.Views
                 x.IsEnabled && (x.Recommendation == StartupRecommendation.RecommendDisable ||
                                 x.Recommendation == StartupRecommendation.RecommendDelete));
 
+            _startupInfoSeverity = optimizableCount > 0 ? FluentDialogSeverity.Informational : FluentDialogSeverity.Success;
+            SetInfoBarSeverity(StartupInfoBar, StartupInfoIconCircle, StartupInfoGlyph, _startupInfoSeverity);
             TxtStartupHeadline.Text = optimizableCount > 0
                 ? string.Format("发现 {0} 项可优化的自启动项目", optimizableCount)
                 : "开机启动项状态良好，您可随时手动开启或禁止";
@@ -871,7 +1200,7 @@ namespace CleanGuard.Views
             string msg;
             if (!_startupEngine.SetEntryEnabled(entry, targetState, true, out msg))
             {
-                MessageBox.Show(msg, "权限或操作提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "权限或操作提示", msg);
             }
             else
             {
@@ -892,10 +1221,16 @@ namespace CleanGuard.Views
 
             if (targets.Any(t => t.RequiresAdmin) && !PrivilegeHelper.IsAdministrator())
             {
-                MessageBoxResult ask = MessageBox.Show(
-                    "部分系统服务或全局启动项需要管理员权限才能禁用。\n是否仅优化当前用户权限可修改的项目？（也可点击右上角「提权至管理员模式」后一键全部优化）",
-                    "提示", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (ask != MessageBoxResult.Yes) return;
+                if (!FluentDialog.Confirm(
+                    this,
+                    "权限提示",
+                    "部分系统服务或全局启动项需要管理员权限才能禁用。\n是否先仅优化当前用户权限可修改的项目？（也可点击右上角「提权至管理员」后一键全部优化）",
+                    "仅优化当前权限项",
+                    "取消",
+                    false))
+                {
+                    return;
+                }
             }
 
             if (_app.StartupGuard != null) _app.StartupGuard.SuspendBriefly();
@@ -942,9 +1277,13 @@ namespace CleanGuard.Views
             StartupEntry entry = btn != null ? btn.Tag as StartupEntry : null;
             if (entry == null) return;
 
-            if (MessageBox.Show(
-                string.Format("确定永久删除启动项 [{0}] 吗？\n（删除后无法一键恢复；若仅需临时关闭，请使用左侧开关禁止启动）", entry.Name),
-                "确认删除", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (!FluentDialog.Confirm(
+                this,
+                "确认永久删除启动项",
+                string.Format("确定永久删除启动项 [{0}] 吗？\n删除后无法一键恢复；若仅需临时关闭，请使用开关禁止启动。", entry.Name),
+                "永久删除",
+                "取消",
+                true))
             {
                 return;
             }
@@ -959,7 +1298,7 @@ namespace CleanGuard.Views
             }
             else
             {
-                MessageBox.Show(msg, "删除失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "删除失败", msg);
             }
         }
 
@@ -1097,6 +1436,8 @@ namespace CleanGuard.Views
             if (_app.PopupEngine == null || TxtPopupHeadline == null) return;
 
             TxtPopupHeadline.Text = string.Format("已累计拦截 {0} 次烦人弹窗", _app.PopupEngine.TotalBlockedCount);
+            _popupInfoSeverity = AppConfig.Current.AutoBlockPopups ? FluentDialogSeverity.Success : FluentDialogSeverity.Warning;
+            SetInfoBarSeverity(PopupInfoBar, PopupInfoIconCircle, PopupInfoGlyph, _popupInfoSeverity);
             TabPopupRules.Content = string.Format("拦截规则库 ({0})", _app.PopupEngine.Rules.Count);
             TabPopupRecords.Content = string.Format("窗口记录快照 ({0})", _app.PopupEngine.WindowRecords.Count);
 
@@ -1248,9 +1589,16 @@ namespace CleanGuard.Views
             {
                 string ifeoMsg;
                 if (!_app.PopupEngine.SyncRuleIfeoState(rule, out ifeoMsg))
-                    MessageBox.Show(ifeoMsg, "IFEO 源头禁启提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                {
+                    rule.IsEnabled = !rule.IsEnabled;
+                    RefreshPopupRulesList();
+                    FluentDialog.ShowWarning(this, "IFEO 源头禁启提示", ifeoMsg);
+                    return;
+                }
                 else if (!string.IsNullOrEmpty(ifeoMsg))
+                {
                     TxtTopStatusBanner.Text = ifeoMsg;
+                }
             }
             _app.PopupEngine.SaveRules();
         }
@@ -1267,7 +1615,7 @@ namespace CleanGuard.Views
             {
                 string ifeoMsg;
                 if (!_app.PopupEngine.SyncRuleIfeoState(rule, out ifeoMsg))
-                    MessageBox.Show(ifeoMsg, "IFEO 源头禁启提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    FluentDialog.ShowWarning(this, "IFEO 源头禁启提示", ifeoMsg);
                 else if (!string.IsNullOrEmpty(ifeoMsg))
                     TxtTopStatusBanner.Text = ifeoMsg;
                 _app.PopupEngine.SaveRules();
@@ -1307,8 +1655,8 @@ namespace CleanGuard.Views
                 string msg;
                 bool ok = _app.PopupEngine.ExportRulesToFile(sfd.FileName, out msg);
                 TxtTopStatusBanner.Text = msg;
-                MessageBox.Show(msg, ok ? "导出成功" : "导出失败", MessageBoxButton.OK,
-                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                if (ok) FluentDialog.ShowSuccess(this, "导出成功", msg);
+                else FluentDialog.ShowWarning(this, "导出失败", msg);
             }
         }
 
@@ -1326,8 +1674,8 @@ namespace CleanGuard.Views
                 bool ok = _app.PopupEngine.ImportRulesFromFile(ofd.FileName, out added, out updated, out msg);
                 RefreshPopupAllViews();
                 TxtTopStatusBanner.Text = msg;
-                MessageBox.Show(msg, ok ? "导入完成" : "导入失败", MessageBoxButton.OK,
-                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                if (ok) FluentDialog.ShowSuccess(this, "导入完成", msg);
+                else FluentDialog.ShowWarning(this, "导入失败", msg);
             }
         }
 
@@ -1353,8 +1701,8 @@ namespace CleanGuard.Views
                     if (BtnUpdateCommunityRules != null) BtnUpdateCommunityRules.IsEnabled = true;
                     RefreshPopupAllViews();
                     TxtTopStatusBanner.Text = msg;
-                    MessageBox.Show(msg, ok ? "社区规则更新完成" : "规则更新提示", MessageBoxButton.OK,
-                        ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    if (ok) FluentDialog.ShowSuccess(this, "社区规则更新完成", msg);
+                    else FluentDialog.ShowWarning(this, "规则更新提示", msg);
                 }));
             });
         }
@@ -1382,8 +1730,7 @@ namespace CleanGuard.Views
             }
             else
             {
-                MessageBox.Show("该内置通用规则通过进程名 (" + rule.ProcessName + ") 匹配，尚未绑定具体本地文件路径。",
-                    "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "规则定位提示", "该内置通用规则通过进程名 (" + rule.ProcessName + ") 匹配，尚未绑定具体本地文件路径。");
             }
         }
 
@@ -1393,8 +1740,7 @@ namespace CleanGuard.Views
             PopupRule rule = btn != null ? btn.Tag as PopupRule : null;
             if (rule == null) return;
 
-            if (MessageBox.Show("确定删除规则 [" + rule.Name + "] 吗？", "确认删除",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (FluentDialog.Confirm(this, "确认删除规则", "确定删除拦截规则 [" + rule.Name + "] 吗？", "删除规则", "取消", true))
             {
                 _app.PopupEngine.DeleteRule(rule);
                 RefreshPopupAllViews();
@@ -1405,10 +1751,12 @@ namespace CleanGuard.Views
         {
             int removed = _app.PopupEngine.CleanInvalidCustomRules();
             RefreshPopupAllViews();
-            MessageBox.Show(removed > 0
-                ? string.Format("已清理 {0} 条目标软件已卸载的无效自定义规则。", removed)
-                : "当前所有拦截规则均有效，无需清理。",
-                "清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            FluentDialog.ShowInfo(
+                this,
+                "清理无效规则",
+                removed > 0
+                    ? string.Format("已清理 {0} 条目标软件已卸载的无效自定义规则。", removed)
+                    : "当前所有拦截规则均有效，无需清理。");
         }
 
         private void BtnBlockFromRecord_Click(object sender, RoutedEventArgs e)
@@ -1421,22 +1769,24 @@ namespace CleanGuard.Views
             if (rec.WasBlocked)
             {
                 string ruleLabel = string.IsNullOrWhiteSpace(rec.MatchedRuleName) ? "对应规则" : rec.MatchedRuleName;
-                MessageBoxResult mbr = MessageBox.Show(
-                    string.Format("怀疑 [{0}] 误拦截了您的正常窗口 [{1}] 吗？\n\n点击「是」立即停用该拦截规则；点击「否」保持启用。", ruleLabel, rec.DisplayTitle),
-                    "误杀一键停用规则", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (mbr == MessageBoxResult.Yes)
+                if (FluentDialog.Confirm(
+                    this,
+                    "误杀一键停用规则",
+                    string.Format("怀疑 [{0}] 误拦截了您的正常窗口 [{1}] 吗？\n\n点击「停用规则」立即停用；点击「取消」保持启用。", ruleLabel, rec.DisplayTitle),
+                    "停用规则",
+                    "保持启用",
+                    false))
                 {
                     PopupRule disabled;
                     if (_app.PopupEngine.DisableRuleByIdOrName(rec.MatchedRuleId, rec.MatchedRuleName, out disabled))
                     {
                         RefreshPopupAllViews();
                         TxtTopStatusBanner.Text = "已一键停用规则：" + disabled.Name + "（如需微调排除词可在规则库中编辑）";
-                        MessageBox.Show("已停用规则 [" + disabled.Name + "]，今后将不再拦截此类窗口。",
-                            "已停用规则", MessageBoxButton.OK, MessageBoxImage.Information);
+                        FluentDialog.ShowSuccess(this, "已停用规则", "已停用规则 [" + disabled.Name + "]，今后将不再拦截此类窗口。");
                     }
                     else
                     {
-                        MessageBox.Show("未在当前规则库中找到该规则（可能已被删除或重命名）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                        FluentDialog.ShowInfo(this, "提示", "未在当前规则库中找到该规则（可能已被删除或重命名）。");
                     }
                 }
                 return;
@@ -1489,8 +1839,7 @@ namespace CleanGuard.Views
         private void BtnClearPopupRecords_Click(object sender, RoutedEventArgs e)
         {
             if (_app.PopupEngine.WindowRecords.Count == 0) return;
-            if (MessageBox.Show("确定清空所有窗口快照记录吗？", "确认清空",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            if (FluentDialog.Confirm(this, "清空窗口快照记录", "确定清空所有窗口快照记录吗？清空后将无法按截图回溯拉黑。", "确定清空", "取消", true))
             {
                 _app.PopupEngine.ClearAllWindowRecords();
                 RefreshPopupAllViews();
@@ -1546,18 +1895,24 @@ namespace CleanGuard.Views
 
                     if (anomalyCount > 0)
                     {
+                        _netInfoSeverity = FluentDialogSeverity.Warning;
+                        SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
                         TxtNetHeadline.Text = string.Format("共发现 {0} 项可自动修复的网络异常", anomalyCount);
                         TxtNetSubtitle.Text = string.Format("建议点击右侧「立即修复」自动恢复网络（已忽略 {0} 项）", ignoredCount);
                         BtnNetRepair.IsEnabled = true;
                     }
                     else if (manualCount > 0)
                     {
+                        _netInfoSeverity = FluentDialogSeverity.Warning;
+                        SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
                         TxtNetHeadline.Text = "检测到物理连接未就绪，请按提示检查网线或 Wi-Fi";
                         TxtNetSubtitle.Text = "请确认路由器电源开启、网线插紧或已连接上可用 Wi-Fi 热点";
                         BtnNetRepair.IsEnabled = false;
                     }
                     else
                     {
+                        _netInfoSeverity = FluentDialogSeverity.Success;
+                        SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
                         TxtNetHeadline.Text = "检查完成，未发现网络异常问题";
                         TxtNetSubtitle.Text = "您当前的本机网络配置、代理状态、DNS 解析及互联网链路均正常";
                         BtnNetRepair.IsEnabled = false;
@@ -1574,10 +1929,15 @@ namespace CleanGuard.Views
 
             if (anomalies.Any(a => a.RequiresAdminForRepair) && !PrivilegeHelper.IsAdministrator())
             {
-                MessageBoxResult r = MessageBox.Show(
-                    "部分网络异常项（如网卡启用、HOSTS 还原、Winsock 重置）需要管理员权限。\n是否立即点击右上角提权运行？\n（选「是」立即提权重启至断网修复页；选「否」先尝试修复无需提权的项目如系统代理与 DNS 缓存）",
-                    "管理员权限提示", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (r == MessageBoxResult.Yes)
+                FluentDialogResult r = FluentDialog.ConfirmThreeWay(
+                    this,
+                    "管理员权限提示",
+                    "部分网络异常项（如网卡启用、HOSTS 还原、Winsock 重置）需要管理员权限。\n推荐先提权运行，或仅修复无需管理员权限的代理/DNS 缓存项目。",
+                    "提权重启",
+                    "仅修普通项",
+                    "取消");
+                if (r == FluentDialogResult.Cancel) return;
+                if (r == FluentDialogResult.Primary)
                 {
                     if (PrivilegeHelper.RestartAsAdministrator("--tab=3"))
                         _app.ExitApplicationCompletely();
@@ -1618,6 +1978,8 @@ namespace CleanGuard.Views
                     BtnNetCheck.IsEnabled = true;
                     PbNetProgress.Visibility = Visibility.Collapsed;
 
+                    _netInfoSeverity = allOk ? FluentDialogSeverity.Success : FluentDialogSeverity.Warning;
+                    SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
                     TxtNetHeadline.Text = allOk ? "网络异常修复完成！" : "部分项目已修复（受权限或硬件限制的项目请查看列表说明）";
                     TxtNetSubtitle.Text = needReboot
                         ? "协议栈已重置，部分项目需重启电脑后彻底生效；您可先点击「立即验证网络」测试联网"
@@ -1638,7 +2000,9 @@ namespace CleanGuard.Views
                 Dispatcher.BeginInvoke(new Action(delegate()
                 {
                     BtnNetVerify.IsEnabled = true;
-                    TxtNetHeadline.Text = vr.AllHealthy ? "✓ 网络连通验证通过！" : "⚠ 网络连通仍然受阻";
+                    _netInfoSeverity = vr.AllHealthy ? FluentDialogSeverity.Success : FluentDialogSeverity.Error;
+                    SetInfoBarSeverity(NetInfoBar, NetInfoIconCircle, NetInfoGlyph, _netInfoSeverity);
+                    TxtNetHeadline.Text = vr.AllHealthy ? "网络连通验证通过！" : "网络连通仍然受阻";
                     TxtNetSubtitle.Text = vr.OverallSummary + "  |  " + vr.ActiveAdapterSummary;
                 }));
             });
@@ -1650,7 +2014,7 @@ namespace CleanGuard.Views
             NetworkDiagItem item = btn != null ? btn.Tag as NetworkDiagItem : null;
             if (item == null || !item.CanIgnore)
             {
-                MessageBox.Show("网络硬件基础项不可忽略。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "提示", "网络硬件基础项不可忽略。");
                 return;
             }
 
@@ -1676,7 +2040,7 @@ namespace CleanGuard.Views
             string msg;
             NetworkRepairEngine.ClearResidualSystemProxy(out msg);
             TxtTopStatusBanner.Text = msg;
-            MessageBox.Show(msg, "代理清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            FluentDialog.ShowSuccess(this, "代理清理完成", msg);
         }
 
         private void BtnQuickRepairTun_Click(object sender, RoutedEventArgs e)
@@ -1684,8 +2048,8 @@ namespace CleanGuard.Views
             string msg;
             bool ok = NetworkRepairEngine.RepairTunAndFakeDnsResidual("", out msg);
             TxtTopStatusBanner.Text = msg;
-            MessageBox.Show(msg, ok ? "TUN / 假 DNS 清理完成" : "需要管理员权限",
-                MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (ok) FluentDialog.ShowSuccess(this, "TUN / 假 DNS 清理完成", msg);
+            else FluentDialog.ShowWarning(this, "需要管理员权限", msg);
         }
 
         private void BtnQuickFlushDns_Click(object sender, RoutedEventArgs e)
@@ -1693,7 +2057,7 @@ namespace CleanGuard.Views
             string msg;
             NetworkRepairEngine.FlushDnsCache(out msg);
             TxtTopStatusBanner.Text = msg;
-            MessageBox.Show(msg, "DNS 刷新完成", MessageBoxButton.OK, MessageBoxImage.Information);
+            FluentDialog.ShowSuccess(this, "DNS 刷新完成", msg);
         }
 
         private void BtnQuickOpenHosts_Click(object sender, RoutedEventArgs e)
@@ -1705,7 +2069,7 @@ namespace CleanGuard.Views
             }
             catch (Exception ex)
             {
-                MessageBox.Show("无法打开 HOSTS 文件：" + ex.Message, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "无法打开 HOSTS 文件", ex.Message);
             }
         }
 
@@ -1732,7 +2096,7 @@ namespace CleanGuard.Views
             TxtTopStatusBanner.Text = msg;
             if (!ok)
             {
-                MessageBox.Show(msg, "开机自启设置", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "开机自启设置", msg);
             }
         }
 
@@ -1760,8 +2124,8 @@ namespace CleanGuard.Views
             string msg;
             bool ok = AppConfig.TogglePortableMode(target, out msg);
             RefreshGlobalToggleStates();
-            MessageBox.Show(msg, ok ? "绿色便携模式设置" : "设置失败", MessageBoxButton.OK,
-                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (ok) FluentDialog.ShowSuccess(this, "绿色便携模式设置", msg);
+            else FluentDialog.ShowWarning(this, "设置失败", msg);
         }
 
         private void BtnOpenBackupRestore_Click(object sender, RoutedEventArgs e)
@@ -1803,11 +2167,11 @@ namespace CleanGuard.Views
         {
             if (ShortcutHelper.CreateDesktopShortcut("DAFT CLEAN", "垃圾清理 · 启动项管理 · 弹窗拦截 · 断网修复"))
             {
-                MessageBox.Show("已在桌面成功创建「DAFT CLEAN」快捷方式！", "成功", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowSuccess(this, "快捷方式已创建", "已在桌面成功创建「DAFT CLEAN」快捷方式！");
             }
             else
             {
-                MessageBox.Show("创建桌面快捷方式失败。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "创建失败", "创建桌面快捷方式失败。");
             }
         }
 
@@ -1888,12 +2252,12 @@ namespace CleanGuard.Views
                         }
                         else
                         {
-                            MessageBox.Show(msg, "恢复失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                            FluentDialog.ShowWarning(this, "恢复失败", msg);
                         }
                     }
                     else
                     {
-                        MessageBox.Show("未在当前启动项列表中找到该项目（可能已被卸载或需开启「显示微软项」）。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                        FluentDialog.ShowInfo(this, "提示", "未在当前启动项列表中找到该项目（可能已被卸载或需开启「显示微软项」）。");
                     }
                 }
             }
@@ -1902,16 +2266,20 @@ namespace CleanGuard.Views
                 BackupEntryInfo bak = row.Payload as BackupEntryInfo;
                 if (bak != null)
                 {
-                    if (MessageBox.Show(
+                    if (!FluentDialog.Confirm(
+                        this,
+                        "确认一键还原",
                         string.Format("确定还原 [{0}] 吗？\n时间：{1}", bak.Title, bak.CreatedTime.ToString("yyyy-MM-dd HH:mm:ss")),
-                        "确认一键还原", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                        "立即还原",
+                        "取消",
+                        false))
                         return;
 
                     string msg;
                     bool ok = BackupRestoreService.RestoreBackup(bak, out msg);
                     TxtTopStatusBanner.Text = msg;
-                    MessageBox.Show(msg, ok ? "还原成功" : "还原提示", MessageBoxButton.OK,
-                        ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    if (ok) FluentDialog.ShowSuccess(this, "还原成功", msg);
+                    else FluentDialog.ShowWarning(this, "还原提示", msg);
                 }
             }
         }
@@ -1945,8 +2313,7 @@ namespace CleanGuard.Views
             }
             else if (_currentDrawerMode == DrawerMode.BackupRestore)
             {
-                if (MessageBox.Show("确定清空所有历史备份文件吗？（清空后无法再还原旧备份）", "确认清空",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                if (!FluentDialog.Confirm(this, "清空历史备份", "确定清空所有历史备份文件吗？清空后将无法再还原旧备份。", "全部清空", "取消", true))
                     return;
 
                 foreach (DrawerRowItem r in _drawerRows.ToList())
@@ -1963,16 +2330,22 @@ namespace CleanGuard.Views
 
         private void ReloadUninstallAppsAsync(bool storeMode)
         {
-            if (_isUninstallBusy) return;
+            if (_isUninstallBusy)
+            {
+                _pendingUninstallStoreMode = storeMode;
+                return;
+            }
             _isUninstallBusy = true;
+            _pendingUninstallStoreMode = null;
 
             bool showSys = ChkUninstallShowSystem != null && ChkUninstallShowSystem.IsChecked == true;
+            _filteredUninstallApps.Clear();
             if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = false;
             if (TxtEmptyUninstallTitle != null)
                 TxtEmptyUninstallTitle.Text = storeMode ? "正在枚举 Windows 商店应用 (AppX)..." : "正在极速扫描已安装桌面软件...";
             if (TxtEmptyUninstallDesc != null)
                 TxtEmptyUninstallDesc.Text = storeMode ? "正在读取 AppxPackage 清单与图标，首次加载约需 2~3 秒" : "正在扫描 64/32 位程序注册表与安装路径";
-            if (_filteredUninstallApps.Count == 0 && EmptyUninstallHint != null)
+            if (EmptyUninstallHint != null)
                 EmptyUninstallHint.Visibility = Visibility.Visible;
 
             Task.Run(delegate()
@@ -1996,6 +2369,15 @@ namespace CleanGuard.Views
 
                     _isUninstallBusy = false;
                     if (BtnRefreshUninstall != null) BtnRefreshUninstall.IsEnabled = true;
+
+                    if (_pendingUninstallStoreMode.HasValue)
+                    {
+                        bool nextMode = _pendingUninstallStoreMode.Value;
+                        _pendingUninstallStoreMode = null;
+                        ReloadUninstallAppsAsync(nextMode);
+                        return;
+                    }
+
                     RefreshUninstallListAndCounts();
 
                     // 后台异步补算缺失的桌面软件目录体积（解决部分软件注册表无 EstimatedSize 显示 "-" 的痛点）
@@ -2308,13 +2690,17 @@ namespace CleanGuard.Views
             if (_isUninstallBusy) return;
             if (app.IsNonRemovable)
             {
-                MessageBox.Show("该应用为系统不可移除组件，无法卸载。", "安全提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "安全提示", "该应用为系统不可移除组件，无法卸载。");
                 return;
             }
 
-            if (MessageBox.Show(
+            if (!FluentDialog.Confirm(
+                this,
+                "确认卸载软件",
                 string.Format("确定卸载 [{0}] 吗？\n\n卸载完成后，DAFT CLEAN 将自动深度扫描其残留目录、失效快捷方式与注册表垃圾。", app.DisplayName),
-                "确认卸载软件", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                "立即卸载",
+                "取消",
+                false))
                 return;
 
             bool isUwp = app.Kind == AppEntryKind.StoreUwp;
@@ -2340,7 +2726,7 @@ namespace CleanGuard.Views
                     if (!ok)
                     {
                         HideUninstallBusyState();
-                        MessageBox.Show(msg, "卸载提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        FluentDialog.ShowWarning(this, "卸载提示", msg);
                         return;
                     }
 
@@ -2356,9 +2742,10 @@ namespace CleanGuard.Views
             if (_isUninstallBusy) return;
             if (app.IsProtectedCore)
             {
-                MessageBox.Show(
-                    string.Format("安全保护：[{0}] 属于系统核心组件、驱动运行库或本程序自身，禁止执行强力卸载！", app.DisplayName),
-                    "高危操作拦截", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(
+                    this,
+                    "高危操作拦截",
+                    string.Format("安全保护：[{0}] 属于系统核心组件、驱动运行库或本程序自身，禁止执行强力卸载！", app.DisplayName));
                 return;
             }
 
@@ -2371,9 +2758,13 @@ namespace CleanGuard.Views
             bool needsAdmin = app.RegistryHiveTag != null && app.RegistryHiveTag.StartsWith("HKLM", StringComparison.OrdinalIgnoreCase);
             if (needsAdmin && !PrivilegeHelper.IsAdministrator())
             {
-                if (MessageBox.Show(
+                if (FluentDialog.Confirm(
+                    this,
+                    "建议管理员权限",
                     string.Format("强力卸载 [{0}] 涉及系统目录与 HKLM 注册表，建议先切换管理员模式以彻底清除。是否立即提权重启？", app.DisplayName),
-                    "建议管理员权限", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    "提权重启",
+                    "继续当前权限",
+                    false))
                 {
                     if (PrivilegeHelper.RestartAsAdministrator("--tab=4"))
                         _app.ExitApplicationCompletely();
@@ -2381,9 +2772,13 @@ namespace CleanGuard.Views
                 }
             }
 
-            if (MessageBox.Show(
-                string.Format("确定对 [{0}] 执行「强力卸载」吗？\n\n将先安全结束该软件目录内正在运行的进程，随后深度扫描其安装目录、配置目录、快捷方式与注册表，由你勾选确认后彻底清除。", app.DisplayName),
-                "确认强力卸载", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (!FluentDialog.Confirm(
+                this,
+                "确认强力卸载",
+                string.Format("确定对 [{0}] 执行「强力卸载」吗？\n\n将先结束该软件目录内正在运行的进程，再深度扫描目录、配置与注册表，并由您勾选确认后再执行删除。", app.DisplayName),
+                "强力扫描",
+                "取消",
+                true))
                 return;
 
             ShowUninstallBusyState(
@@ -2447,8 +2842,10 @@ namespace CleanGuard.Views
         {
             if (scan.Items.Count == 0)
             {
+                _uninstallInfoSeverity = FluentDialogSeverity.Success;
+                SetInfoBarSeverity(UninstallInfoBar, UninstallInfoIconCircle, UninstallInfoGlyph, _uninstallInfoSeverity);
                 TxtTopStatusBanner.Text = string.Format("[{0}] 深度扫描完成：未发现残留文件和注册表项！", app.DisplayName);
-                MessageBox.Show(scan.Summary, "残留扫描完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowSuccess(this, "残留扫描完成", scan.Summary);
                 if (reloadAfter) ReloadUninstallAppsAsync(app.Kind == AppEntryKind.StoreUwp);
                 return;
             }
@@ -2480,6 +2877,8 @@ namespace CleanGuard.Views
                     Dispatcher.BeginInvoke(new Action(delegate()
                     {
                         HideUninstallBusyState();
+                        _uninstallInfoSeverity = FluentDialogSeverity.Success;
+                        SetInfoBarSeverity(UninstallInfoBar, UninstallInfoIconCircle, UninstallInfoGlyph, _uninstallInfoSeverity);
                         string tip = string.Format("残留清理完成！共删除 {0} 个目录、{1} 个文件/快捷方式、{2} 项注册表，释放 {3}{4}",
                             report.RemovedDirs, report.RemovedFiles, report.RemovedRegItems,
                             AppConfig.FormatSize(report.FreedBytes),
@@ -2488,7 +2887,7 @@ namespace CleanGuard.Views
                             tip += "\n\n所有被删注册表均已自动备份，可随时在「一键时光机还原中心」恢复。";
 
                         TxtTopStatusBanner.Text = tip.Replace("\n\n", " · ");
-                        MessageBox.Show(tip, "残留清理完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                        FluentDialog.ShowSuccess(this, "残留清理完成", tip);
                         ReloadUninstallAppsAsync(app.Kind == AppEntryKind.StoreUwp);
                     }));
                 });
@@ -2510,7 +2909,7 @@ namespace CleanGuard.Views
             }
             else
             {
-                MessageBox.Show("该软件未记录有效安装目录或目录已被移除。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "提示", "该软件未记录有效安装目录或目录已被移除。");
             }
         }
 
@@ -2522,7 +2921,7 @@ namespace CleanGuard.Views
             string msg;
             bool ok = AppUninstallerEngine.OpenInRegedit(app.RegistryFullPath, out msg);
             TxtTopStatusBanner.Text = msg;
-            if (!ok) MessageBox.Show(msg, "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!ok) FluentDialog.ShowWarning(this, "提示", msg);
         }
 
         private void MenuUninstallRemoveEntry_Click(object sender, RoutedEventArgs e)
@@ -2531,16 +2930,20 @@ namespace CleanGuard.Views
             InstalledAppEntry app = mi != null ? mi.Tag as InstalledAppEntry : null;
             if (app == null) return;
 
-            if (MessageBox.Show(
+            if (!FluentDialog.Confirm(
+                this,
+                "移除无效列表条目",
                 string.Format("确定仅从已安装软件列表中移除 [{0}] 的注册表条目吗？\n（不会删除磁盘上的程序文件；原注册表会自动备份至时光机）", app.DisplayName),
-                "移除无效列表条目", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                "移除条目",
+                "取消",
+                true))
                 return;
 
             string msg;
             bool ok = _uninstallEngine.RemoveUninstallEntryOnly(app, out msg);
             TxtTopStatusBanner.Text = msg;
-            MessageBox.Show(msg, ok ? "移除成功" : "移除失败", MessageBoxButton.OK,
-                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (ok) FluentDialog.ShowSuccess(this, "移除成功", msg);
+            else FluentDialog.ShowWarning(this, "移除失败", msg);
             if (ok) ReloadUninstallAppsAsync(false);
         }
 
@@ -2558,7 +2961,7 @@ namespace CleanGuard.Views
             }
             else
             {
-                MessageBox.Show("该软件未在注册表中提供官网链接。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "提示", "该软件未在注册表中提供官网链接。");
             }
         }
 
@@ -2568,7 +2971,7 @@ namespace CleanGuard.Views
             List<InstalledAppEntry> list = isStore ? _storeApps : _desktopApps;
             if (list.Count == 0)
             {
-                MessageBox.Show("当前列表暂无软件可导出。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "提示", "当前列表暂无软件可导出。");
                 return;
             }
 
@@ -2583,8 +2986,8 @@ namespace CleanGuard.Views
                 string msg;
                 bool ok = AppUninstallerEngine.ExportAppsToHtml(list, sfd.FileName, out msg);
                 TxtTopStatusBanner.Text = msg;
-                MessageBox.Show(msg, ok ? "导出成功" : "导出失败", MessageBoxButton.OK,
-                    ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                if (ok) FluentDialog.ShowSuccess(this, "导出成功", msg);
+                else FluentDialog.ShowWarning(this, "导出失败", msg);
             }
         }
 
@@ -2593,21 +2996,25 @@ namespace CleanGuard.Views
             int brokenCnt = _desktopApps.Count(a => a.IsEntryBroken);
             if (brokenCnt == 0)
             {
-                MessageBox.Show("当前没有检测到疑似残留的无效卸载条目。", "检查完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                FluentDialog.ShowInfo(this, "检查完成", "当前没有检测到疑似残留的无效卸载条目。");
                 return;
             }
 
-            if (MessageBox.Show(
+            if (!FluentDialog.Confirm(
+                this,
+                "一键清理无效条目",
                 string.Format("检测到 {0} 条程序与卸载器均已丢失的疑似残留条目，是否一键清理？\n（原注册表会自动备份至时光机还原中心）", brokenCnt),
-                "一键清理无效条目", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                "一键清理",
+                "取消",
+                true))
                 return;
 
             int removed;
             string msg;
             bool ok = _uninstallEngine.RemoveAllBrokenEntries(_desktopApps, out removed, out msg);
             TxtTopStatusBanner.Text = msg;
-            MessageBox.Show(msg, ok ? "清理完成" : "清理提示", MessageBoxButton.OK,
-                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            if (ok) FluentDialog.ShowSuccess(this, "清理完成", msg);
+            else FluentDialog.ShowWarning(this, "清理提示", msg);
             if (removed > 0) ReloadUninstallAppsAsync(false);
         }
 
@@ -2791,9 +3198,13 @@ namespace CleanGuard.Views
             DiskLargeFileEntry lf = btn != null ? btn.Tag as DiskLargeFileEntry : null;
             if (lf == null || !File.Exists(lf.FilePath)) return;
 
-            if (MessageBox.Show(
+            if (!FluentDialog.Confirm(
+                this,
+                "确认删除大文件",
                 string.Format("确定永久删除该大文件吗？（不可恢复，建议先确认文件用途）\n\n文件：{0}\n大小：{1}\n路径：{2}", lf.FileName, lf.SizeText, lf.FilePath),
-                "确认删除大文件", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                "永久删除",
+                "取消",
+                true))
                 return;
 
             try
@@ -2805,7 +3216,7 @@ namespace CleanGuard.Views
             }
             catch (Exception ex)
             {
-                MessageBox.Show("删除失败（可能正被程序占用或需要管理员权限）：" + ex.Message, "删除失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                FluentDialog.ShowWarning(this, "删除失败", "删除失败（可能正被程序占用或需要管理员权限）：" + ex.Message);
             }
         }
     }

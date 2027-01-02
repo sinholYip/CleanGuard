@@ -1,7 +1,10 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using CleanGuard.Core;
 using CleanGuard.Modules.PopupBlocker;
 using CleanGuard.Services;
@@ -9,6 +12,8 @@ using CleanGuard.Views;
 
 [assembly: System.Reflection.AssemblyTitle("DAFT CLEAN")]
 [assembly: System.Reflection.AssemblyProduct("DAFT CLEAN")]
+[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.0.0")]
 
 namespace CleanGuard
 {
@@ -18,10 +23,11 @@ namespace CleanGuard
         private EventWaitHandle _showWindowSignal;
         private Thread _signalListenThread;
         private volatile bool _exiting;
+        private string _qaTempDataDir;
 
         public TrayService Tray { get; private set; }
         public GlobalHotkeyService Hotkeys { get; private set; }
-        public PopupBlockerEngine PopupEngine { get; private set; }
+        public PopupBlockerEngine PopupEngine { get; internal set; }
         public ProxySentinelService ProxySentinel { get; private set; }
         public StartupGuardService StartupGuard { get; private set; }
         private MainWindow _mainWindow;
@@ -29,18 +35,28 @@ namespace CleanGuard
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            ThemeManager.Initialize();
+            string[] args = e.Args ?? new string[0];
 
-            DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
+            bool isSelftest = args.Any(a => string.Equals(a, "--selftest", StringComparison.OrdinalIgnoreCase));
+            bool isPreviewUi = args.Any(a => string.Equals(a, "--preview-ui", StringComparison.OrdinalIgnoreCase));
+            bool isQaOffscreen = args.Any(a => string.Equals(a, "--qa-offscreen", StringComparison.OrdinalIgnoreCase));
+
+            if (isSelftest || isPreviewUi || isQaOffscreen)
             {
-                try
-                {
-                    string errLog = System.IO.Path.Combine(AppConfig.DataDir, "crash.log");
-                    System.IO.File.AppendAllText(errLog, DateTime.Now.ToString("O") + "\r\n" + args.Exception + "\r\n\r\n");
-                }
-                catch { }
-                args.Handled = true;
+                SetupQaIsolation(args, isSelftest, isPreviewUi, isQaOffscreen);
+                return;
+            }
+
+            RegisterGlobalExceptionHandlers();
+            ThemeManager.ThemeModeProvider = delegate
+            {
+                return AppConfig.Current != null ? AppConfig.Current.ThemeMode : "System";
             };
+            ThemeManager.BackdropMaterialProvider = delegate
+            {
+                return AppConfig.Current != null ? AppConfig.Current.BackdropMaterial : "Mica";
+            };
+            ThemeManager.Initialize();
 
             bool createdNew;
             _singleInstanceMutex = new Mutex(true, @"Local\DAFT_CLEAN_SingleInstance_Mutex", out createdNew);
@@ -57,21 +73,11 @@ namespace CleanGuard
             // 若用户已启用开机自启，自动同步最新 exe 路径；首次安装默认自动开启开机自启（符合用户“需要开机自启”需求）
             EnsureInitialAutoStartConfigured();
 
-            bool startSilent = e.Args != null && e.Args.Any(a =>
+            bool startSilent = args.Any(a =>
                 string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-            int initialTab = 0;
-            if (e.Args != null)
-            {
-                foreach (string arg in e.Args)
-                {
-                    if (arg.StartsWith("--tab=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int.TryParse(arg.Substring(6), out initialTab);
-                    }
-                }
-            }
+            int initialTab = ParseIntArg(args, "--tab=", 0);
 
             PopupEngine = new PopupBlockerEngine();
             ProxySentinel = new ProxySentinelService();
@@ -219,14 +225,166 @@ namespace CleanGuard
             }
         }
 
+        private void RegisterGlobalExceptionHandlers()
+        {
+            DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs args)
+            {
+                LogCrashException(args.Exception);
+                args.Handled = true;
+            };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs args)
+            {
+                LogCrashException(args.ExceptionObject as Exception);
+            };
+            TaskScheduler.UnobservedTaskException += delegate(object s, UnobservedTaskExceptionEventArgs args)
+            {
+                LogCrashException(args.Exception);
+                args.SetObserved();
+            };
+        }
+
+        private static void LogCrashException(Exception ex)
+        {
+            if (ex == null) return;
+            try
+            {
+                AppConfig.EnsureDirectories();
+                string errLog = Path.Combine(AppConfig.DataDir, "crash.log");
+                File.AppendAllText(errLog, DateTime.Now.ToString("O") + "\r\n" + ex.ToString() + "\r\n\r\n");
+            }
+            catch { }
+        }
+
+        private static int ParseIntArg(string[] args, string prefix, int defaultVal)
+        {
+            if (args == null) return defaultVal;
+            foreach (string arg in args)
+            {
+                if (arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    int val;
+                    if (int.TryParse(arg.Substring(prefix.Length), out val))
+                        return val;
+                }
+            }
+            return defaultVal;
+        }
+
+        private static string ParseStringArg(string[] args, string prefix, string defaultVal)
+        {
+            if (args == null) return defaultVal;
+            foreach (string arg in args)
+            {
+                if (arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return arg.Substring(prefix.Length);
+            }
+            return defaultVal;
+        }
+
+        private void SetupQaIsolation(string[] args, bool isSelftest, bool isPreviewUi, bool isQaOffscreen)
+        {
+            _qaTempDataDir = Path.Combine(Path.GetTempPath(), "daft_clean_qa_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_qaTempDataDir);
+            Environment.SetEnvironmentVariable("DAFT_CLEAN_DATA_DIR", _qaTempDataDir);
+
+            FluentDialog.SuppressDialogsForQa = true;
+            TrayService.SuppressNotifications = true;
+            RegisterGlobalExceptionHandlers();
+            ThemeManager.ThemeModeProvider = delegate
+            {
+                return AppConfig.Current != null ? AppConfig.Current.ThemeMode : "System";
+            };
+            ThemeManager.BackdropMaterialProvider = delegate
+            {
+                return AppConfig.Current != null ? AppConfig.Current.BackdropMaterial : "Mica";
+            };
+            ThemeManager.Initialize();
+
+            if (isSelftest)
+            {
+                string reportPath = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.OrdinalIgnoreCase));
+                int code = QaHarness.RunSelfTest(this, reportPath);
+                CleanupQaTempDir();
+                ThemeManager.Shutdown();
+                Shutdown(code);
+                return;
+            }
+
+            if (isPreviewUi)
+            {
+                string outDir = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(outDir))
+                    outDir = Path.Combine(Path.GetTempPath(), "daft_clean_preview_ui");
+                int code = QaHarness.RunPreviewUi(this, outDir);
+                CleanupQaTempDir();
+                ThemeManager.Shutdown();
+                Shutdown(code);
+                return;
+            }
+
+            if (isQaOffscreen)
+            {
+                int tab = ParseIntArg(args, "--tab=", 0);
+                string themeArg = ParseStringArg(args, "--theme=", null);
+                string matArg = ParseStringArg(args, "--material=", null);
+                if (!string.IsNullOrEmpty(themeArg) || !string.IsNullOrEmpty(matArg))
+                {
+                    bool? forceDark = string.Equals(themeArg, "Dark", StringComparison.OrdinalIgnoreCase)
+                        ? (bool?)true
+                        : (string.Equals(themeArg, "Light", StringComparison.OrdinalIgnoreCase) ? (bool?)false : null);
+                    ThemeManager.SetPreviewOverride(forceDark, matArg, false);
+                }
+
+                PopupEngine = new PopupBlockerEngine();
+                _mainWindow = new MainWindow(this, tab, true);
+                _mainWindow.ApplyQaPreviewSamples(tab, false);
+
+                System.Drawing.Rectangle vscr = System.Windows.Forms.SystemInformation.VirtualScreen;
+                _mainWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+                _mainWindow.ShowInTaskbar = false;
+                _mainWindow.ShowActivated = false;
+                _mainWindow.Left = vscr.Right + 128;
+                _mainWindow.Top = vscr.Top + 40;
+                _mainWindow.Closed += delegate
+                {
+                    ThemeManager.ClearPreviewOverride();
+                    ThemeManager.Shutdown();
+                    CleanupQaTempDir();
+                    Shutdown(0);
+                };
+
+                DispatcherTimer failsafe = new DispatcherTimer();
+                failsafe.Interval = TimeSpan.FromSeconds(45);
+                failsafe.Tick += delegate
+                {
+                    failsafe.Stop();
+                    try { _mainWindow.Close(); } catch { Shutdown(0); }
+                };
+                failsafe.Start();
+
+                _mainWindow.Show();
+            }
+        }
+
+        private void CleanupQaTempDir()
+        {
+            if (string.IsNullOrEmpty(_qaTempDataDir)) return;
+            try
+            {
+                if (Directory.Exists(_qaTempDataDir))
+                    Directory.Delete(_qaTempDataDir, true);
+            }
+            catch { }
+        }
+
         private void EnsureInitialAutoStartConfigured()
         {
-            string flagFile = System.IO.Path.Combine(AppConfig.DataDir, ".autostart_initialized");
-            if (!System.IO.File.Exists(flagFile))
+            string flagFile = Path.Combine(AppConfig.DataDir, ".autostart_initialized");
+            if (!File.Exists(flagFile))
             {
                 string msg;
                 AutoStartSelfManager.SetAutoStart(true, out msg);
-                try { System.IO.File.WriteAllText(flagFile, DateTime.Now.ToString("O")); } catch { }
+                try { File.WriteAllText(flagFile, DateTime.Now.ToString("O")); } catch { }
             }
             else
             {
@@ -274,12 +432,32 @@ namespace CleanGuard
         {
             _exiting = true;
             ThemeManager.Shutdown();
+            try { if (_mainWindow != null) _mainWindow.CleanupResources(); } catch { }
             try { if (Hotkeys != null) Hotkeys.Dispose(); } catch { }
             try { if (ProxySentinel != null) ProxySentinel.Dispose(); } catch { }
             try { if (StartupGuard != null) StartupGuard.Dispose(); } catch { }
             try { if (PopupEngine != null) PopupEngine.Dispose(); } catch { }
             try { if (Tray != null) Tray.Dispose(); } catch { }
-            try { if (_singleInstanceMutex != null) _singleInstanceMutex.ReleaseMutex(); } catch { }
+            try
+            {
+                if (_singleInstanceMutex != null)
+                {
+                    try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+                    _singleInstanceMutex.Dispose();
+                    _singleInstanceMutex = null;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_showWindowSignal != null)
+                {
+                    _showWindowSignal.Dispose();
+                    _showWindowSignal = null;
+                }
+            }
+            catch { }
+            CleanupQaTempDir();
             Shutdown();
         }
     }

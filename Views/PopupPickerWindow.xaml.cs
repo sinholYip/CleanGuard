@@ -157,7 +157,8 @@ namespace CleanGuard.Views
             System.Drawing.Rectangle primaryPx = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
             double scaleX = canvasW / Math.Max(1, _virtualScreenPx.Width);
             double primaryCenterCanvasX = ((primaryPx.Left - _virtualScreenPx.Left) + primaryPx.Width / 2.0) * scaleX;
-            Canvas.SetLeft(TopGuideBanner, Math.Max(24, primaryCenterCanvasX - 310));
+            double bannerW = TopGuideBanner.ActualWidth > 40 ? TopGuideBanner.ActualWidth : 600;
+            Canvas.SetLeft(TopGuideBanner, Math.Max(24, primaryCenterCanvasX - bannerW / 2.0));
             Focus();
 
             NativeMethods.POINT cur;
@@ -211,7 +212,7 @@ namespace CleanGuard.Views
 
             if (hit.IsProtected)
             {
-                HighlightBox.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(113, 113, 122));
+                HighlightBox.SetResourceReference(Border.BorderBrushProperty, "BorderStrongBrush");
                 StateUnsupported.Visibility = Visibility.Visible;
                 StateHoverPrompt.Visibility = Visibility.Collapsed;
                 TxtUnsupportedProc.Text = string.Format("{0} ({1})", hit.ProcessName, hit.ClassName);
@@ -251,10 +252,10 @@ namespace CleanGuard.Views
             double boxW = HighlightBox.Width;
             double boxH = HighlightBox.Height;
 
-            double cardLeft = boxLeft + (boxW - 324) / 2;
-            double cardTop = boxTop + (boxH - 190) / 2;
-            cardLeft = Math.Max(12, Math.Min(canvasW - 336, cardLeft));
-            cardTop = Math.Max(12, Math.Min(canvasH - 210, cardTop));
+            double cardLeft = boxLeft + (boxW - 336) / 2;
+            double cardTop = boxTop + (boxH - 210) / 2;
+            cardLeft = Math.Max(12, Math.Min(canvasW - 348, cardLeft));
+            cardTop = Math.Max(12, Math.Min(canvasH - 224, cardTop));
 
             Canvas.SetLeft(InlineConfirmCard, cardLeft);
             Canvas.SetTop(InlineConfirmCard, cardTop);

@@ -40,10 +40,24 @@ namespace CleanGuard.Core
         public const long WS_EX_TRANSPARENT = 0x00000020L;
 
         public const uint WM_CLOSE = 0x0010;
+        public const uint WM_SETTINGCHANGE = 0x001A;
+        public const uint WM_SYSCOLORCHANGE = 0x0015;
+        public const uint WM_NCHITTEST = 0x0084;
+        public const uint WM_NCACTIVATE = 0x0086;
+        public const uint WM_NCMOUSEMOVE = 0x00A0;
+        public const uint WM_NCLBUTTONDOWN = 0x00A1;
+        public const uint WM_NCLBUTTONUP = 0x00A2;
+        public const uint WM_NCLBUTTONDBLCLK = 0x00A3;
+        public const uint WM_NCMOUSELEAVE = 0x02A2;
         public const uint WM_SYSCOMMAND = 0x0112;
+        public const uint WM_THEMECHANGED = 0x031A;
+        public const uint WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
         public const int SC_CLOSE = 0xF060;
         public const int WM_HOTKEY = 0x0312;
         public const uint SMTO_ABORTIFHUNG = 0x0002;
+        public const int HTCLIENT = 1;
+        public const int HTCAPTION = 2;
+        public const int HTMAXBUTTON = 9;
 
         public const int SW_HIDE = 0;
         public const int SW_SHOWNORMAL = 1;
@@ -312,6 +326,16 @@ namespace CleanGuard.Core
         [DllImport("dwmapi.dll")]
         public static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
 
+        private static readonly System.Collections.Generic.Dictionary<long, int> _appliedBackdropByHwnd =
+            new System.Collections.Generic.Dictionary<long, int>();
+        private static readonly object _backdropLock = new object();
+
+        public static void ForgetBackdropHwnd(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return;
+            lock (_backdropLock) { _appliedBackdropByHwnd.Remove(hWnd.ToInt64()); }
+        }
+
         public static bool ApplyWin11Backdrop(IntPtr hWnd, bool isDark, int backdropType, bool allowExtendFrame, bool isCustomChrome)
         {
             if (hWnd == IntPtr.Zero) return false;
@@ -338,6 +362,10 @@ namespace CleanGuard.Core
                 uint defaultColor = DWMWA_COLOR_DEFAULT;
                 DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref defaultColor, sizeof(uint));
 
+                long key = hWnd.ToInt64();
+                int prevBt = 0;
+                lock (_backdropLock) { _appliedBackdropByHwnd.TryGetValue(key, out prevBt); }
+
                 if (allowExtendFrame && backdropType != DWMSBT_NONE)
                 {
                     // 重置标题栏颜色，避免纯色模式遗留的 CaptionColor 污染 Mica
@@ -350,10 +378,23 @@ namespace CleanGuard.Core
                         DwmExtendFrameIntoClientArea(hWnd, ref margins);
                     }
 
+                    // Win11 DWM 直接在 2/3/4 之间切换经常静默忽略，需先重置为 DWMSBT_NONE (1)
+                    if (prevBt != 0 && prevBt != backdropType)
+                    {
+                        int resetNone = DWMSBT_NONE;
+                        DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref resetNone, sizeof(int));
+                    }
+
                     int bt = backdropType;
                     int hr = DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref bt, sizeof(int));
+                    if (hr < 0 && bt != DWMSBT_MAINWINDOW)
+                    {
+                        bt = DWMSBT_MAINWINDOW;
+                        hr = DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref bt, sizeof(int));
+                    }
                     if (hr == 0)
                     {
+                        lock (_backdropLock) { _appliedBackdropByHwnd[key] = bt; }
                         return true;
                     }
                 }
@@ -366,12 +407,64 @@ namespace CleanGuard.Core
 
                 int noneBt = DWMSBT_NONE;
                 DwmSetWindowAttribute(hWnd, DWMWA_SYSTEMBACKDROP_TYPE, ref noneBt, sizeof(int));
+                lock (_backdropLock) { _appliedBackdropByHwnd[key] = DWMSBT_NONE; }
 
-                uint captionColor = isDark ? 0x00202020u : 0x00F3F3F3u;
+                uint captionColor = isDark
+                    ? (backdropType == DWMSBT_TABBEDWINDOW ? 0x000A0A0Au : (backdropType == DWMSBT_TRANSIENTWINDOW ? 0x001C1C1Cu : 0x00202020u))
+                    : (backdropType == DWMSBT_TABBEDWINDOW ? 0x00DADADAu : 0x00F3F3F3u);
                 DwmSetWindowAttribute(hWnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(uint));
             }
             catch { }
             return false;
+        }
+
+        public static void ApplyPopupCornerAndBorder(IntPtr hWnd, byte r, byte g, byte b)
+        {
+            if (hWnd == IntPtr.Zero) return;
+            try
+            {
+                int cornerPref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+                uint colorRef = (uint)(r | (g << 8) | (b << 16));
+                DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, ref colorRef, sizeof(uint));
+            }
+            catch { }
+        }
+
+        public static System.Windows.Rect GetMonitorWorkingAreaDip(System.Windows.Window window)
+        {
+            try
+            {
+                IntPtr hwnd = window != null ? new System.Windows.Interop.WindowInteropHelper(window).Handle : IntPtr.Zero;
+                System.Windows.Forms.Screen scr = hwnd != IntPtr.Zero
+                    ? System.Windows.Forms.Screen.FromHandle(hwnd)
+                    : System.Windows.Forms.Screen.PrimaryScreen;
+                System.Drawing.Rectangle wa = scr.WorkingArea;
+
+                double scaleX = 1.0;
+                double scaleY = 1.0;
+                if (window != null)
+                {
+                    System.Windows.PresentationSource ps = System.Windows.PresentationSource.FromVisual(window);
+                    if (ps != null && ps.CompositionTarget != null)
+                    {
+                        scaleX = ps.CompositionTarget.TransformToDevice.M11;
+                        scaleY = ps.CompositionTarget.TransformToDevice.M22;
+                    }
+                }
+                if (scaleX <= 0.1) scaleX = 1.0;
+                if (scaleY <= 0.1) scaleY = 1.0;
+
+                return new System.Windows.Rect(
+                    wa.Left / scaleX,
+                    wa.Top / scaleY,
+                    wa.Width / scaleX,
+                    wa.Height / scaleY);
+            }
+            catch
+            {
+                return System.Windows.SystemParameters.WorkArea;
+            }
         }
 
         public static void ApplyRoundedBorderlessFrame(IntPtr hWnd)

@@ -30,6 +30,18 @@ namespace CleanGuard.Views
             SourceInitialized += delegate
             {
                 ThemeManager.ApplyToWindow(this);
+                Rect wa = NativeMethods.GetMonitorWorkingAreaDip(this);
+                if (wa.Width >= 320 && wa.Height >= 240)
+                {
+                    double maxW = Math.Max(520, wa.Width - 24);
+                    double maxH = Math.Max(380, wa.Height - 24);
+                    MinWidth = Math.Min(600, maxW);
+                    MinHeight = Math.Min(440, maxH);
+                    MaxWidth = maxW;
+                    MaxHeight = maxH;
+                    if (Width > maxW) Width = maxW;
+                    if (Height > maxH) Height = maxH;
+                }
             };
 
             _scanResult = scanResult ?? new LeftoverScanResult();

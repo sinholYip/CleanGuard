@@ -474,7 +474,7 @@ namespace CleanGuard.Modules.PopupBlocker
             catch { }
         }
 
-        private PopupRule MatchRule(InspectedWindowInfo info)
+        internal PopupRule MatchRule(InspectedWindowInfo info)
         {
             foreach (PopupRule r in Rules)
             {
@@ -1013,53 +1013,56 @@ namespace CleanGuard.Modules.PopupBlocker
                 return false;
             }
 
-            foreach (PopupRule inc in incoming)
+            lock (_inspectLock)
             {
-                if (inc == null) continue;
-                bool hasProc = !string.IsNullOrWhiteSpace(inc.ProcessName) && inc.ProcessName.Trim() != "*";
-                if (!hasProc &&
-                    string.IsNullOrWhiteSpace(inc.PathKeyword) &&
-                    string.IsNullOrWhiteSpace(inc.ClassName) &&
-                    string.IsNullOrWhiteSpace(inc.TitleKeyword))
-                    continue;
-
-                // 安全兜底：在线规则不允许自动带上高危 IFEO 模式
-                if (defaultGroup == "社区规则" && inc.Action == PopupBlockAction.IfeoBlock)
-                    inc.Action = PopupBlockAction.CloseWindow;
-
-                PopupRule existing = Rules.FirstOrDefault(r =>
-                    string.Equals(r.ProcessName ?? "", inc.ProcessName ?? "", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.PathKeyword ?? "", inc.PathKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.ClassName ?? "", inc.ClassName ?? "", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
-                    r.Region == inc.Region);
-
-                if (existing == null)
+                foreach (PopupRule inc in incoming)
                 {
-                    if (string.IsNullOrWhiteSpace(inc.Id)) inc.Id = Guid.NewGuid().ToString("N");
-                    if (string.IsNullOrWhiteSpace(inc.GroupName)) inc.GroupName = defaultGroup;
-                    if (string.IsNullOrWhiteSpace(inc.Name)) inc.Name = (inc.ProcessName ?? "弹窗") + "拦截规则";
-                    inc.BlockCount = 0;
-                    Rules.Add(inc);
-                    added++;
+                    if (inc == null) continue;
+                    bool hasProc = !string.IsNullOrWhiteSpace(inc.ProcessName) && inc.ProcessName.Trim() != "*";
+                    if (!hasProc &&
+                        string.IsNullOrWhiteSpace(inc.PathKeyword) &&
+                        string.IsNullOrWhiteSpace(inc.ClassName) &&
+                        string.IsNullOrWhiteSpace(inc.TitleKeyword))
+                        continue;
+
+                    // 安全兜底：在线规则不允许自动带上高危 IFEO 模式
+                    if (defaultGroup == "社区规则" && inc.Action == PopupBlockAction.IfeoBlock)
+                        inc.Action = PopupBlockAction.CloseWindow;
+
+                    PopupRule existing = Rules.FirstOrDefault(r =>
+                        string.Equals(r.ProcessName ?? "", inc.ProcessName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(r.PathKeyword ?? "", inc.PathKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(r.ClassName ?? "", inc.ClassName ?? "", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(r.TitleKeyword ?? "", inc.TitleKeyword ?? "", StringComparison.OrdinalIgnoreCase) &&
+                        r.Region == inc.Region);
+
+                    if (existing == null)
+                    {
+                        if (string.IsNullOrWhiteSpace(inc.Id)) inc.Id = Guid.NewGuid().ToString("N");
+                        if (string.IsNullOrWhiteSpace(inc.GroupName)) inc.GroupName = defaultGroup;
+                        if (string.IsNullOrWhiteSpace(inc.Name)) inc.Name = (inc.ProcessName ?? "弹窗") + "拦截规则";
+                        inc.BlockCount = 0;
+                        Rules.Add(inc);
+                        added++;
+                    }
+                    else if (existing.IsBuiltIn)
+                    {
+                        bool changed = false;
+                        if (!string.IsNullOrWhiteSpace(inc.Name) && existing.Name != inc.Name) { existing.Name = inc.Name; changed = true; }
+                        if (!string.IsNullOrWhiteSpace(inc.GroupName) && existing.GroupName != inc.GroupName) { existing.GroupName = inc.GroupName; changed = true; }
+                        if (!string.IsNullOrWhiteSpace(inc.ExcludeTitleKeyword) && existing.ExcludeTitleKeyword != inc.ExcludeTitleKeyword) { existing.ExcludeTitleKeyword = inc.ExcludeTitleKeyword; changed = true; }
+                        if (inc.MaxWidth > 0 && existing.MaxWidth != inc.MaxWidth) { existing.MaxWidth = inc.MaxWidth; changed = true; }
+                        if (inc.MaxHeight > 0 && existing.MaxHeight != inc.MaxHeight) { existing.MaxHeight = inc.MaxHeight; changed = true; }
+                        if (inc.RequirePopupStyle != existing.RequirePopupStyle) { existing.RequirePopupStyle = inc.RequirePopupStyle; changed = true; }
+                        if (changed) updated++;
+                    }
                 }
-                else if (existing.IsBuiltIn)
-                {
-                    bool changed = false;
-                    if (!string.IsNullOrWhiteSpace(inc.Name) && existing.Name != inc.Name) { existing.Name = inc.Name; changed = true; }
-                    if (!string.IsNullOrWhiteSpace(inc.GroupName) && existing.GroupName != inc.GroupName) { existing.GroupName = inc.GroupName; changed = true; }
-                    if (!string.IsNullOrWhiteSpace(inc.ExcludeTitleKeyword) && existing.ExcludeTitleKeyword != inc.ExcludeTitleKeyword) { existing.ExcludeTitleKeyword = inc.ExcludeTitleKeyword; changed = true; }
-                    if (inc.MaxWidth > 0 && existing.MaxWidth != inc.MaxWidth) { existing.MaxWidth = inc.MaxWidth; changed = true; }
-                    if (inc.MaxHeight > 0 && existing.MaxHeight != inc.MaxHeight) { existing.MaxHeight = inc.MaxHeight; changed = true; }
-                    if (inc.RequirePopupStyle != existing.RequirePopupStyle) { existing.RequirePopupStyle = inc.RequirePopupStyle; changed = true; }
-                    if (changed) updated++;
-                }
+                message = string.Format("规则合并完成：新增 {0} 条，更新 {1} 条（当前共 {2} 条规则）", added, updated, Rules.Count);
             }
 
             if (added > 0 || updated > 0)
                 SaveRulesNow();
 
-            message = string.Format("规则合并完成：新增 {0} 条，更新 {1} 条（当前共 {2} 条规则）", added, updated, Rules.Count);
             return true;
         }
 
@@ -1366,17 +1369,27 @@ namespace CleanGuard.Modules.PopupBlocker
         public bool DisableRuleByIdOrName(string ruleId, string ruleName, out PopupRule foundRule)
         {
             foundRule = null;
-            if (!string.IsNullOrWhiteSpace(ruleId))
-                foundRule = Rules.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
-            if (foundRule == null && !string.IsNullOrWhiteSpace(ruleName))
-                foundRule = Rules.FirstOrDefault(r => string.Equals(r.Name, ruleName, StringComparison.OrdinalIgnoreCase));
-            if (foundRule == null) return false;
+            bool needIfeoClear = false;
+            string procName = null;
+            lock (_inspectLock)
+            {
+                if (!string.IsNullOrWhiteSpace(ruleId))
+                    foundRule = Rules.FirstOrDefault(r => string.Equals(r.Id, ruleId, StringComparison.OrdinalIgnoreCase));
+                if (foundRule == null && !string.IsNullOrWhiteSpace(ruleName))
+                    foundRule = Rules.FirstOrDefault(r => string.Equals(r.Name, ruleName, StringComparison.OrdinalIgnoreCase));
+                if (foundRule == null) return false;
 
-            foundRule.IsEnabled = false;
-            if (foundRule.Action == PopupBlockAction.IfeoBlock && PrivilegeHelper.IsAdministrator())
+                foundRule.IsEnabled = false;
+                if (foundRule.Action == PopupBlockAction.IfeoBlock && PrivilegeHelper.IsAdministrator())
+                {
+                    needIfeoClear = true;
+                    procName = foundRule.ProcessName;
+                }
+            }
+            if (needIfeoClear)
             {
                 string ignore;
-                ApplyIfeoBlock(foundRule.ProcessName, false, out ignore);
+                ApplyIfeoBlock(procName, false, out ignore);
             }
             SaveRulesNow();
             return true;
@@ -1428,31 +1441,47 @@ namespace CleanGuard.Modules.PopupBlocker
 
         public int CleanInvalidCustomRules()
         {
-            int removed = Rules.RemoveAll(r =>
-                !r.IsBuiltIn &&
-                !string.IsNullOrWhiteSpace(r.ExecutablePath) &&
-                r.ExecutablePath.Length > 3 &&
-                !File.Exists(r.ExecutablePath));
+            int removed;
+            lock (_inspectLock)
+            {
+                removed = Rules.RemoveAll(r =>
+                    !r.IsBuiltIn &&
+                    !string.IsNullOrWhiteSpace(r.ExecutablePath) &&
+                    r.ExecutablePath.Length > 3 &&
+                    !File.Exists(r.ExecutablePath));
+            }
             if (removed > 0) SaveRulesNow();
             return removed;
         }
 
         public void ClearAllWindowRecords()
         {
-            foreach (PopupWindowRecord rec in WindowRecords)
+            List<string> paths = new List<string>();
+            lock (_inspectLock)
             {
-                TryDeleteSnapshotFile(rec.SnapshotPath);
+                foreach (PopupWindowRecord rec in WindowRecords)
+                {
+                    if (!string.IsNullOrWhiteSpace(rec.SnapshotPath))
+                        paths.Add(rec.SnapshotPath);
+                }
+                WindowRecords.Clear();
+                _recordedWindowHandles.Clear();
             }
-            WindowRecords.Clear();
-            _recordedWindowHandles.Clear();
+            foreach (string p in paths)
+            {
+                TryDeleteSnapshotFile(p);
+            }
             SaveRecordsNow();
         }
 
         public void DeleteWindowRecord(PopupWindowRecord rec)
         {
             if (rec == null) return;
+            lock (_inspectLock)
+            {
+                WindowRecords.Remove(rec);
+            }
             TryDeleteSnapshotFile(rec.SnapshotPath);
-            WindowRecords.Remove(rec);
             SaveRecordsNow();
         }
 
@@ -1460,33 +1489,52 @@ namespace CleanGuard.Modules.PopupBlocker
         {
             int days = Math.Max(1, AppConfig.Current.WindowRecordKeepDays);
             DateTime cutoff = DateTime.Now.AddDays(-days);
-            List<PopupWindowRecord> expired = WindowRecords
-                .Where(r => new DateTime(r.TimestampTicks) < cutoff)
-                .ToList();
+            List<PopupWindowRecord> expired;
+            lock (_inspectLock)
+            {
+                expired = WindowRecords
+                    .Where(r => new DateTime(r.TimestampTicks) < cutoff)
+                    .ToList();
 
+                foreach (PopupWindowRecord r in expired)
+                {
+                    WindowRecords.Remove(r);
+                }
+            }
             foreach (PopupWindowRecord r in expired)
             {
                 TryDeleteSnapshotFile(r.SnapshotPath);
-                WindowRecords.Remove(r);
             }
             if (expired.Count > 0) SaveRecordsNow();
         }
 
         private void TrimRecordsList()
         {
-            while (WindowRecords.Count > 250)
+            List<string> toDelete = new List<string>();
+            lock (_inspectLock)
             {
-                PopupWindowRecord last = WindowRecords[WindowRecords.Count - 1];
-                TryDeleteSnapshotFile(last.SnapshotPath);
-                WindowRecords.RemoveAt(WindowRecords.Count - 1);
+                while (WindowRecords.Count > 250)
+                {
+                    PopupWindowRecord last = WindowRecords[WindowRecords.Count - 1];
+                    if (!string.IsNullOrWhiteSpace(last.SnapshotPath))
+                        toDelete.Add(last.SnapshotPath);
+                    WindowRecords.RemoveAt(WindowRecords.Count - 1);
+                }
+            }
+            foreach (string p in toDelete)
+            {
+                TryDeleteSnapshotFile(p);
             }
         }
 
         private void TryDeleteSnapshotFile(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
-            if (Rules.Any(r => string.Equals(r.SnapshotPath, path, StringComparison.OrdinalIgnoreCase)))
-                return;
+            lock (_inspectLock)
+            {
+                if (Rules.Any(r => string.Equals(r.SnapshotPath, path, StringComparison.OrdinalIgnoreCase)))
+                    return;
+            }
             try
             {
                 if (File.Exists(path)) File.Delete(path);
